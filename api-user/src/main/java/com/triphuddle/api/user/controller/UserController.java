@@ -4,13 +4,17 @@ import com.triphuddle.common.controller.BaseJpaController;
 import com.triphuddle.common.dto.Paginated;
 import com.triphuddle.common.filter.PaginationFilter;
 import com.triphuddle.common.service.BaseJpaService;
+import com.triphuddle.api.user.dto.ForgotPasswordRequest;
 import com.triphuddle.api.user.dto.RegisterRequest;
 import com.triphuddle.api.user.dto.UpdateUserRequest;
 import com.triphuddle.api.user.dto.UserResponse;
+import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
+import com.triphuddle.api.user.service.PasswordResetService;
 import com.triphuddle.api.user.service.UserService;
 import com.triphuddle.common.security.PublicEndpoint;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,6 +25,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -33,6 +38,7 @@ import java.util.UUID;
 public class UserController extends BaseJpaController<User, RegisterRequest, UpdateUserRequest, UserResponse> {
 
     private final UserService userService;
+    private final PasswordResetService passwordResetService;
 
     @Override
     protected BaseJpaService<User, RegisterRequest, UpdateUserRequest, UserResponse> getService() {
@@ -50,6 +56,35 @@ public class UserController extends BaseJpaController<User, RegisterRequest, Upd
     public ResponseEntity<Void> resetPassword(@AuthenticationPrincipal Jwt jwt) {
         userService.resetPassword(jwt.getClaimAsString("email"));
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Email a password reset link to an address, from the signed-out "forgot password" form.
+     * Always accepted, so the answer never tells whether the address has an account.
+     *
+     * @param request the address
+     * @param httpRequest the request, for the caller's IP address
+     * @return an empty 202 response
+     */
+    @PostMapping("/forgot-password")
+    @PublicEndpoint("the caller is signed out; the link only goes to the account's own address")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
+                                               HttpServletRequest httpRequest) {
+        passwordResetService.requestReset(request.getEmail(), clientIp(httpRequest));
+        return ResponseEntity.accepted().build();
+    }
+
+    /**
+     * Get the names and profile pictures of up to 100 users, so clients can show members and authors in one call.
+     * Deleted, disabled and unknown users are left out.
+     *
+     * @param ids the IDs of the users
+     * @return the users found, in the order asked
+     */
+    @GetMapping("/batch")
+    @PreAuthorize("@UserPolicy.canGetSummaries(authentication)")
+    public ResponseEntity<List<UserSummaryResponse>> getSummaries(@RequestParam List<UUID> ids) {
+        return ResponseEntity.ok(userService.findSummaries(ids));
     }
 
     /**
@@ -131,5 +166,16 @@ public class UserController extends BaseJpaController<User, RegisterRequest, Upd
     @PreAuthorize("@UserPolicy.canDelete(authentication, #id)")
     public ResponseEntity<UserResponse> delete(@PathVariable UUID id) {
         return super.delete(id);
+    }
+
+    // The gateway appends the address it was called from to X-Forwarded-For, so the last entry is the one a
+    // caller cannot forge; without the header (a direct call), the socket's address.
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded == null || forwarded.isBlank()) {
+            return request.getRemoteAddr();
+        }
+        String[] hops = forwarded.split(",");
+        return hops[hops.length - 1].trim();
     }
 }

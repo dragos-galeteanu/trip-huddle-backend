@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -386,6 +387,43 @@ class TripsIT extends DestinationApiSupport {
             clock.advance(Duration.ofMinutes(31));
             contentJobs.run();
             assertThat(itinerary(id, traveller).get("days").get(1).get("isRegenerating").asBoolean()).isFalse();
+        }
+
+        // DST-11
+        @Test
+        void every_change_raises_the_version_and_moves_updated_at_while_refusals_and_failed_rewrites_do_not()
+                throws Exception {
+            UUID id = ready(plan(traveller, planRequest(2)));
+            JsonNode written = itinerary(id, traveller);
+            assertThat(written.get("version").asInt()).isZero();
+            // Not findValuesAsText: an item's place has an id too.
+            List<String> items = new ArrayList<>();
+            written.get("days").get(0).get("items").forEach(item -> items.add(item.get("id").asText()));
+            List<String> reversed = new ArrayList<>(items);
+            Collections.reverse(reversed);
+
+            call(put(ITINERARIES + "/" + id + "/days/1/order"), Caller.CUSTOMER, traveller, reversed)
+                    .andExpect(jsonPath("$.version").value(1));
+            call(put(ITINERARIES + "/" + id + "/days/1/order"), Caller.CUSTOMER, traveller, items.subList(0, 1))
+                    .andExpect(status().isUnprocessableEntity());
+            JsonNode added = body(call(post(ITINERARIES + "/" + id + "/days/1/items"), Caller.CUSTOMER, traveller,
+                    Map.of("timeOfDay", "EVENING", "title", "Dinner")).andExpect(jsonPath("$.version").value(2)));
+            String newItem = added.get("days").get(0).get("items").get(items.size()).get("id").asText();
+            call(delete(ITINERARIES + "/" + id + "/items/" + newItem), Caller.CUSTOMER, traveller)
+                    .andExpect(jsonPath("$.version").value(3));
+            assertThat(itinerary(id, traveller).get("version").asInt()).isEqualTo(3);
+
+            call(post(ITINERARIES + "/" + id + "/days/2/regenerate"), Caller.CUSTOMER, traveller);
+            answer(lastRequested(), "not json");
+            assertThat(itinerary(id, traveller).get("version").asInt()).as("a failed rewrite changes nothing")
+                    .isEqualTo(3);
+            call(post(ITINERARIES + "/" + id + "/days/2/regenerate"), Caller.CUSTOMER, traveller);
+            answer(lastRequested(), """
+                    {"dayNumber": 2, "title": "Slow", "items": [{"timeOfDay": "MORNING", "title": "Cafe"}]}""");
+            JsonNode rewritten = itinerary(id, traveller);
+            assertThat(rewritten.get("version").asInt()).isEqualTo(4);
+            assertThat(Instant.parse(rewritten.get("updatedAt").asText()))
+                    .isAfter(Instant.parse(written.get("updatedAt").asText()));
         }
 
         @Test

@@ -89,6 +89,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Account**
 - As a new visitor, I sign up with my email and verify it, so that I can use TripHuddle and be found by the groups that invite me.
 - As a traveller, I record my nationalities and residence permits once, so that every trip checks my visas for me.
+- As a signed-out user who forgot my password, I type my email address and get a reset link.
 
 **Groups**
 - As a traveller, I create a group for a trip and invite friends by email, even before they have an account.
@@ -116,7 +117,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Planning trips**
 - As a traveller or group member, I create a trip plan with dates, destinations, must-sees, budget, pace and interests.
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
-- As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand.
+- As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
@@ -247,6 +248,8 @@ These describe what the current code does.
 - FR-2 A user verifies their email through a link, which sends a welcome email and lets pending group invitations complete.
 - FR-3 Users manage a profile, preferences (language, country, marketing opt-in), push devices, and travel documents (up to 4 nationalities and 10 residence permits; no document numbers).
 - FR-4 Staff can disable a user; a user can delete their own account. Other services stop serving them and forget their personal data.
+- FR-29 A signed-out user can ask for a password reset email. The answer never reveals whether the address has an account, and the emails are rate-limited per address and per IP address.
+- FR-30 Signed-in users can read the names and profile pictures of up to 100 users in one call, so clients show members, participants and authors without one request each.
 
 **Groups**
 - FR-5 Any user can create a group and becomes its first admin. A group always keeps at least one admin.
@@ -276,6 +279,7 @@ These describe what the current code does.
 **Trips and visas**
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
+- FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
 
@@ -507,7 +511,6 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 5. Add its routes, time limit and public paths to the gateway.
 6. Add a `docs/README.md` following the shape of the others: what it does, user stories, main flows, requirements, then the technical reference. Add a row to the modules table above.
 
-
 ---
 
 **File: `api-user/docs/README.md`**
@@ -527,6 +530,8 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a new visitor, I sign up with the account I made in Firebase, so that I get a TripHuddle user and a verification email.
 - As a new user, I open the link in that email to verify my address, and get a welcome email.
 - As a signed-in user, I ask for a password reset link by email.
+- As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
+- As a client showing members, participants or authors, I get the names and pictures of many users in one call.
 - As a user, I edit my profile (bio, country, pictures, social links) and my preferences (language, country, marketing emails).
 - As a user, I register my phone for push notifications, and unregister it when I sign out.
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on.
@@ -559,6 +564,8 @@ sequenceDiagram
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
 - **USR-7** Deleting a user removes their travel documents and tells the other services (`UserDeletedEvent`). Disabling tells the other services too (`UserDisabledEvent`), which stop serving the user.
 - **USR-8** Emails about tickets, subscriptions and itineraries go only to verified, active users.
+- **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
+- **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 
 ---
 
@@ -609,6 +616,8 @@ erDiagram
 
 Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
 
+**Password reset requests:** each reset email the signed-out form sends, in `user_password_reset_requests` (Flyway [V2](../src/main/resources/db/migration/V2__create_password_reset_requests.sql)), with the SHA-256 of the lower-cased address and of the IP address, never the values themselves. They exist only to count against the hourly limits, and `PasswordResetRequestCleanupJob` deletes them after a day (`app.password-reset.cleanup-cron`, 03:30 daily).
+
 **Travel documents:** each user's nationalities and residence permits, in `user_travel_documents`. Only countries, permit kinds and expiry dates are kept, never document numbers. They are removed when the user is deleted. Flyway's [V1](../src/main/resources/db/migration/V1__create_user_schema.sql) creates it; on a database baselined at `V1` (its tables existed before the migrations), create it by hand:
 
 ```sql
@@ -640,14 +649,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_profile_user ON user_profiles (user_id
 
 ## Endpoints
 
-All need a Firebase token except `verify-email`.
+All need a Firebase token except `verify-email` and `forgot-password`.
 
 | Method and path | Who may call it |
 |---|---|
 | `POST /api/v1/users/register` | any signed-in Firebase account |
 | `GET /api/v1/users/verify-email?token=` | public (link in the verification email) |
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
+| `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `GET /api/v1/users/batch?ids=` | any signed-in user; 1 to 100 IDs (422 otherwise). Returns `[{id, firstName, lastName, profilePictureUrl}]` in the order asked, without deleted, disabled or unknown users |
 | `PUT /api/v1/users` | the user themselves, Admin or Support |
 | `DELETE /api/v1/users/{id}/disable` | Admin or Support |
 | `DELETE /api/v1/users/{id}` | the user themselves |
@@ -693,6 +704,17 @@ sequenceDiagram
 
 Registering twice with the same Firebase account returns the existing user. If Firebase cannot be reached while setting the claims, registration still succeeds and the role sync job sets them later.
 
+## Forgot password
+
+The gateway lets `POST /api/v1/users/forgot-password` through without a token, and so does this service.
+
+1. The address is hashed (SHA-256, lower-cased) and so is the caller's IP address. The IP is the last entry of `X-Forwarded-For`, which the gateway appends and a caller cannot forge; a direct call uses the socket's address.
+2. If the address had 3 reset emails in the last hour (`app.password-reset.max-per-email-per-hour`), or the IP asked for 20 (`max-per-ip-per-hour`), nothing is sent.
+3. Otherwise the request is recorded and the same background reset as `reset-password` runs: an unknown address is ignored.
+4. The answer is 202 in every case, so the form never reveals whether an address has an account or hit a limit. A malformed address is a 400.
+
+Two requests at the same moment can both pass the count, so a limit may let one extra through.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -727,9 +749,11 @@ Registering twice with the same Firebase account returns the existing user. If F
 | `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
 | `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
+| `app.password-reset.max-per-email-per-hour` | `3` | reset emails the signed-out form sends one address in an hour |
+| `app.password-reset.max-per-ip-per-hour` | `20` | reset emails one IP address may ask for in an hour |
+| `app.password-reset.cleanup-cron` | `0 30 3 * * *` | when the day-old reset requests are deleted |
 | `firebase.project-id` | `jobbiegiggle` | Firebase project |
 | `firebase.enabled` | `true` | set to `false` to start without Firebase |
-
 
 ---
 
@@ -918,7 +942,6 @@ So the membership does not exist the moment `accept` returns; it appears shortly
 | `app.group-invitation.ttl-days` | `7` | how long an invitation can be answered |
 
 The email links are `{frontend-url}/group-invitations/accept?token=` and `/reject?token=`. They open frontend pages that then `POST` the token, so that a mail scanner following a link changes nothing.
-
 
 ---
 
@@ -1124,6 +1147,7 @@ stateDiagram-v2
 ```
 
 - **Opening**: a customer opens a ticket with a subject, a category and a first message. They can have at most 3 tickets (`app.chat.support.max-ongoing-tickets-per-customer`) that are `OPEN`, `IN_PROGRESS` or `WAITING_ON_CUSTOMER`. Disabled or deleted users cannot open tickets or reply. Staff can open a ticket towards another user (`userId`); it starts `IN_PROGRESS`, assigned to them, and does not count towards the user's limit. Retrying with the same `clientMessageId` returns the ticket already opened.
+- **Categories**: `ACCOUNT`, `GROUP`, `PAYMENT`, `SAFETY`, `BUG` and `OTHER`. The OpenAPI lists the same values, since the fields are typed as the enum; clients should take the list from there.
 - **Links**: a ticket may point at a group, a conversation, a message and a message report. A customer can only point at what they took part in, can see, or reported themselves.
 - **Priority**: `SAFETY` tickets start `HIGH`, all others `NORMAL`. Only staff see and change the priority.
 - **Assignment**: staff claim an unassigned ticket from the queue, which makes them its assignee, adds them to the chat and moves an `OPEN` ticket to `IN_PROGRESS`. Other staff join to help. The assignee, or any Admin, can release the ticket; the assignee leaving releases it too. Either puts an `IN_PROGRESS` or `WAITING_ON_CUSTOMER` ticket back to `OPEN`. Nobody can claim or join their own ticket.
@@ -1280,7 +1304,6 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 
 Each integration test empties the tables and the message collection afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
 
-
 ---
 
 **File: `api-destination/docs/README.md`**
@@ -1342,6 +1365,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-8** Favourites, visited places and questions are private. There is one review per user and place, and three open reports hide a review until staff decide.
 - **DST-9** Semantic search embeds places in the background and caches each query's embedding, so repeated searches are instant.
 - **DST-10** A deleted user's documents, marks, reviews and questions are forgotten.
+- **DST-11** An itinerary's `version` goes up by one with every change after it is written (reorder, add, remove, a day rewritten), and `updatedAt` moves with it. Refused edits and failed rewrites change neither.
 
 ---
 
@@ -1497,6 +1521,7 @@ Each place has three sections, each generated in each language on its own and sh
 **Afterwards:**
 - **Rewriting a day:** travellers rewrite one day (`itinerary-day`, optionally with instructions such as "more food, less walking"). Day rewrites are free of quota. A failed or overdue rewrite leaves the day as it was.
 - **Editing:** travellers reorder, add and remove items by hand.
+- **Version:** an itinerary starts at `version` 0 when written. Each edit and each day rewritten adds one, and the response carries the new `version` and `updatedAt`, so clients can tell a newer copy from an older one. It counts changes, not itineraries: number a plan's itineraries by `createdAt`.
 
 **Delivery:** when an itinerary is `READY` or `FAILED`, this service publishes `ItineraryFinishedEvent` to `destination.itinerary.finished.exchange`, and a push to whoever asked. Then:
 - **api-chat** sends `ITINERARY_FINISHED` to every traveller's socket;
@@ -1602,7 +1627,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `PlacesIT`: access with the user's or the group's license and its 48 hours of grace (DST-1); the tree, unique slugs and IDs, moves, merges, hiding and deleting (DST-2); search by any name, accents and typos, distance, map areas, subtrees and ranking (DST-4).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
-- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6).
+- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11).
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 
@@ -1610,7 +1635,7 @@ Each integration test empties the `destination_*` tables afterwards. Coverage is
 
 ## Schema
 
-Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
+Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
 
 ### Constraints added later
 
@@ -1627,7 +1652,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_category_slug
 CREATE UNIQUE INDEX IF NOT EXISTS uk_place_content_place_section_language_code
     ON destination_place_contents (place_id, section, language_code);
 ```
-
 
 ---
 
@@ -1921,7 +1945,6 @@ Published once their transaction commits, so a rollback sends nothing.
 | consumes | `PaymentSubscriptionRenewedEvent`, `PaymentSubscriptionPastDueEvent`, `PaymentSubscriptionEndedEvent`, `PaymentSubscriptionRenewalChangedEvent` | from `api-payment`, for subscriptions Stripe bills |
 
 Each event carries `notifyUserId`, who its emails go to: the user, or for a group whoever bought it (nobody for a group grant). `api-user` consumes the activated, canceled, ended and renewal-due events to send emails, so a service that wants to keep its own copy of entitlements needs its own queues for them, as with the group events.
-
 
 ---
 
@@ -2258,7 +2281,6 @@ Flyway's [V1](../src/main/resources/db/migration/V1__create_payment_schema.sql) 
 | publishes | `PaymentSubscriptionActivatedEvent`, `PaymentSubscriptionRenewedEvent`, `PaymentSubscriptionPastDueEvent`, `PaymentSubscriptionEndedEvent`, `PaymentSubscriptionRenewalChangedEvent` | their `payment.subscription.*.queue`, once their transaction commits |
 | publishes | `SendEmailRequest` (`LICENSE_PAYMENT_SUCCEEDED`, `LICENSE_PAYMENT_FAILED`) | notification's email queue |
 
-
 ---
 
 **File: `api-platform/docs/README.md`**
@@ -2413,7 +2435,6 @@ Publishes one event when a country, currency or language is created, disabled or
 
 Fixtures use codes ISO leaves to users (alpha-2 `QB`–`QZ` and `X?`, numeric 900–999, currency `QB?`–`QZ?`, language `zz…`), so they never meet the seeded data, and each integration test deletes its rows afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs and MapStruct's generated code.
 
-
 ---
 
 **File: `api-gateway/docs/README.md`**
@@ -2537,7 +2558,6 @@ A route that is public here must also be public in the service behind it: the se
 ## Adding a service
 
 Add a route (and its Swagger route) in `application.yml`, a `timelimiter` instance, and any public paths in `SecurityConfig`.
-
 
 ---
 
@@ -2669,7 +2689,6 @@ sequenceDiagram
 `mvn test` runs the unit tests, with no Docker: every email type rendered from its template with the values its senders put in, and again without the optional ones, attachments, pushes in batches of 500 with rejected tokens forgotten (NTF-1, NTF-3, NTF-4), and the architecture rules. `mvn verify` adds `NotificationIT`, against a real RabbitMQ and MongoDB in Testcontainers, with the mail sender and FCM replaced by mocks: emails and pushes taken off their queues, mail-server and FCM failures tried three times and then dead-lettered, failures that will never pass dead-lettered after one try (NTF-2), and device tokens moving between accounts (NTF-3).
 
 Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together. `FirebaseMessagingConfig` is the only class left out: it needs real Google credentials.
-
 
 ---
 
@@ -2827,7 +2846,6 @@ sequenceDiagram
 
 Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together.
 
-
 ---
 
 **File: `stripe/docs/README.md`**
@@ -2896,7 +2914,6 @@ Startup fails when a key or secret is missing or has the wrong prefix, or when t
 stripe-java sends the API version it was generated for on every call. Its models only read objects in that version. That makes `stripe.version` in the root pom the API version pin: 34.1.0 is `2026-10-28.endive`.
 
 The webhook endpoint in Stripe must use the same version, because Stripe renders event objects in the endpoint's version. An upgrade therefore means changing the dependency, `integration.stripe.api-version` and the endpoint's version together.
-
 
 ---
 
@@ -3037,7 +3054,6 @@ flowchart LR
 1. Add `XxxEvent` (record) and `XxxContract` (queue and DLQ names) in the domain's package.
 2. Add both names to the domain's `*Queues` class.
 3. Publish with `RabbitMQMessageProducer`; consume with `@RabbitListener(queues = XxxContract.XXX_QUEUE_NAME, containerFactory = "simpleRabbitListenerContainerFactory")`.
-
 
 ---
 
@@ -3186,7 +3202,6 @@ sequenceDiagram
 | `IllegalStateException` (a business rule was broken) | 422 |
 | Bean validation failure | 400, with `validationErrors` |
 
-
 ---
 
 **File: `eureka-server/docs/README.md`**
@@ -3230,7 +3245,6 @@ The phone book of the backend: every service says where it runs, and the gateway
 ## Testing
 
 `EurekaServerIT` starts the registry, registers a service the way a client does, and checks it is listed while the registry lists no instance of itself (EUR-1, EUR-2). There is no coverage gate: the only class is the application, which coverage leaves out.
-
 
 ---
 
@@ -3305,7 +3319,6 @@ Each test creates its own users and data, with emails starting with `smoke-`, so
 ## In CI
 
 `smoke-testing.yml` runs on pull requests into `main`, `e2e-testing` and `live`, on pushes to `main`, nightly, and on demand. A run on demand can take a `base-url` to test a deployment instead of starting the stack. The unit and integration tests run first, and the smoke tests start only if they pass. Without the Firebase secrets (`SMOKE_FIREBASE_PROJECT_ID`, `SMOKE_FIREBASE_API_KEY`, `SMOKE_FIREBASE_CREDENTIALS`), for example on a fork's pull request, the job says so and skips. `SMOKE_STRIPE_SECRET_KEY` adds the payment flow.
-
 
 ---
 
@@ -3994,8 +4007,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-28, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 82 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-5, DST-1 to DST-10, … |
+| Root README, "Software requirements" | FR-1 to FR-31, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 85 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-5, DST-1 to DST-11, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as
@@ -4265,4 +4278,3 @@ private key as repository secrets (`actions/create-github-app-token` turns them 
 | Smoke-test runs | Pull requests into all three branches, pushes to `main`, nightly, and manually against any base URL |
 | Staging | None yet; the manual run takes a base URL, and data created there is tagged `smoke-` for sweeping |
 | Requirement IDs | Stay in the READMEs; the traceability check parses all of them |
-

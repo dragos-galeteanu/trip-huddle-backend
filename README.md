@@ -61,6 +61,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Account**
 - As a new visitor, I sign up with my email and verify it, so that I can use TripHuddle and be found by the groups that invite me.
 - As a traveller, I record my nationalities and residence permits once, so that every trip checks my visas for me.
+- As a signed-out user who forgot my password, I type my email address and get a reset link.
 
 **Groups**
 - As a traveller, I create a group for a trip and invite friends by email, even before they have an account.
@@ -88,7 +89,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Planning trips**
 - As a traveller or group member, I create a trip plan with dates, destinations, must-sees, budget, pace and interests.
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
-- As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand.
+- As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
@@ -219,6 +220,8 @@ These describe what the current code does.
 - FR-2 A user verifies their email through a link, which sends a welcome email and lets pending group invitations complete.
 - FR-3 Users manage a profile, preferences (language, country, marketing opt-in), push devices, and travel documents (up to 4 nationalities and 10 residence permits; no document numbers).
 - FR-4 Staff can disable a user; a user can delete their own account. Other services stop serving them and forget their personal data.
+- FR-29 A signed-out user can ask for a password reset email. The answer never reveals whether the address has an account, and the emails are rate-limited per address and per IP address.
+- FR-30 Signed-in users can read the names and profile pictures of up to 100 users in one call, so clients show members, participants and authors without one request each.
 
 **Groups**
 - FR-5 Any user can create a group and becomes its first admin. A group always keeps at least one admin.
@@ -248,6 +251,7 @@ These describe what the current code does.
 **Trips and visas**
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
+- FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
 

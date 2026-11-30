@@ -15,6 +15,7 @@ import com.triphuddle.amqp.user.UserEmailVerifiedEvent;
 import com.triphuddle.amqp.user.UserRegisteredContract;
 import com.triphuddle.amqp.user.UserRegisteredEvent;
 import com.triphuddle.api.user.dto.UserResponse;
+import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.fixtures.UserFixtures;
 import com.triphuddle.api.user.mapper.UserMapper;
@@ -42,6 +43,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -245,7 +247,7 @@ class UserServiceTest {
         @Test
         void emailsAResetLinkInTheBackground() throws Exception {
             User user = UserFixtures.user();
-            given(userRepository.findByEmail(user.getEmail())).willReturn(Optional.of(user));
+            given(userRepository.findByEmailIgnoreCase(user.getEmail())).willReturn(Optional.of(user));
             given(firebaseUserService.generatePasswordResetLink(user.getEmail())).willReturn("https://reset.example");
 
             userService.resetPassword(user.getEmail());
@@ -259,7 +261,7 @@ class UserServiceTest {
         @Test
         void sendsNothingForAnUnknownAddressOrWhenFirebaseFails() throws Exception {
             User user = UserFixtures.user();
-            given(userRepository.findByEmail(user.getEmail())).willReturn(Optional.of(user));
+            given(userRepository.findByEmailIgnoreCase(user.getEmail())).willReturn(Optional.of(user));
             willThrow(mock(FirebaseAuthException.class)).given(firebaseUserService)
                     .generatePasswordResetLink(user.getEmail());
 
@@ -269,6 +271,33 @@ class UserServiceTest {
             await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2))
                     .untilAsserted(() -> then(messageProducer).shouldHaveNoInteractions());
             then(firebaseUserService).should(timeout(2000)).generatePasswordResetLink(user.getEmail());
+        }
+    }
+
+    @Nested
+    class Summaries {
+
+        @Test
+        void areReturnedOnceEachInTheOrderAskedLeavingOutThoseNotFound() {
+            UUID first = UUID.randomUUID();
+            UUID second = UUID.randomUUID();
+            UUID missing = UUID.randomUUID();
+            given(userRepository.findSummaries(any())).willReturn(List.of(
+                    new UserSummaryResponse(second, "Bo", "B", null),
+                    new UserSummaryResponse(first, "Ana", "A", "https://pic.example/a")));
+
+            assertThat(userService.findSummaries(List.of(first, missing, second, first)))
+                    .extracting(UserSummaryResponse::id).containsExactly(first, second);
+        }
+
+        @Test
+        void needBetweenOneAndAHundredIds() {
+            List<UUID> tooMany = Stream.generate(UUID::randomUUID).limit(101).toList();
+
+            assertThatThrownBy(() -> userService.findSummaries(List.of())).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> userService.findSummaries(tooMany)).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Ask for between 1 and 100 users");
+            then(userRepository).shouldHaveNoInteractions();
         }
     }
 

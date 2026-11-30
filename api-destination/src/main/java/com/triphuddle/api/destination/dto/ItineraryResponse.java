@@ -20,6 +20,8 @@ import java.util.UUID;
  * @param requestedByUserId who asked for it
  * @param createdAt when it was asked for
  * @param generatedAt when it was written, or null
+ * @param updatedAt when it last changed
+ * @param version how many times it was changed since it was written; a copy with a lower one is older
  * @param isAiGenerated always true, for the label the frontend must show
  */
 public record ItineraryResponse(
@@ -34,6 +36,8 @@ public record ItineraryResponse(
         UUID requestedByUserId,
         Instant createdAt,
         Instant generatedAt,
+        Instant updatedAt,
+        int version,
         boolean isAiGenerated
 ) {
 }

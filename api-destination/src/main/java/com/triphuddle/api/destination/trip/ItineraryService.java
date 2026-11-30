@@ -258,7 +258,7 @@ public class ItineraryService {
             byId.get(itemIds.get(position)).setPosition(position);
         }
         day.getItems().sort((a, b) -> Integer.compare(a.getPosition(), b.getPosition()));
-        return toResponse(day.getItinerary());
+        return changed(day.getItinerary());
     }
 
     /**
@@ -286,7 +286,7 @@ public class ItineraryService {
         item.setDurationMinutes(request.getDurationMinutes());
         item.setTips(blankToNull(request.getTips()));
         day.getItems().add(item);
-        return toResponse(day.getItinerary());
+        return changed(day.getItinerary());
     }
 
     /**
@@ -303,7 +303,7 @@ public class ItineraryService {
                 for (int position = 0; position < day.getItems().size(); position++) {
                     day.getItems().get(position).setPosition(position);
                 }
-                return toResponse(itinerary);
+                return changed(itinerary);
             }
         }
         throw new ResourceNotFoundException("Item with id=%s not found".formatted(itemId));
@@ -346,6 +346,7 @@ public class ItineraryService {
         }
         day.getItems().clear();
         fillDay(day, answer, knownPlaceIds(answer.items()));
+        itinerary.setVersion(itinerary.getVersion() + 1);
         log.info("Itinerary day rewritten [itineraryId={}, day={}]", itinerary.getId(), day.getDayNumber());
     }
 
@@ -466,6 +467,14 @@ public class ItineraryService {
         }
     }
 
+    // Every change to a written itinerary counts, so clients can tell a newer copy from an older one.
+    private ItineraryResponse changed(Itinerary itinerary) {
+        itinerary.setVersion(itinerary.getVersion() + 1);
+        // Flushed now, so the response carries the stored updatedAt and the IDs of new items.
+        itineraryRepository.saveAndFlush(itinerary);
+        return toResponse(itinerary);
+    }
+
     ItineraryResponse toResponse(Itinerary itinerary) {
         Set<UUID> placeIds = itinerary.getDays().stream().flatMap(day -> day.getItems().stream())
                 .map(ItineraryItem::getPlaceId).filter(id -> id != null).collect(Collectors.toSet());
@@ -484,7 +493,8 @@ public class ItineraryService {
         }
         return new ItineraryResponse(itinerary.getId(), itinerary.getPlan().getId(), itinerary.getStatus(),
                 itinerary.getLanguageCode(), itinerary.getSummary(), days, itinerary.getModel(), itinerary.getError(),
-                itinerary.getRequestedByUserId(), itinerary.getCreatedAt(), itinerary.getGeneratedAt(), true);
+                itinerary.getRequestedByUserId(), itinerary.getCreatedAt(), itinerary.getGeneratedAt(),
+                itinerary.getUpdatedAt(), itinerary.getVersion(), true);
     }
 
     private static TimeOfDay timeOfDay(String value) {

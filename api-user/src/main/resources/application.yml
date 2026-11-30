@@ -42,6 +42,10 @@ app:
   frontend-url: http://localhost:3000
   firebase-role-sync:
     interval-ms: 60000
+  # The signed-out "forgot password" form: reset emails per address and per IP address in an hour.
+  password-reset:
+    max-per-email-per-hour: 3
+    max-per-ip-per-hour: 20
 
 server:
   port: 8081

@@ -1,12 +1,16 @@
 package com.triphuddle.api.user.repository;
 
+import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.common.repository.BaseJpaRepository;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -64,4 +68,16 @@ public interface UserRepository extends BaseJpaRepository<User, UUID> {
      */
     @Query("SELECT u FROM User u WHERE u.firebaseSyncedRole IS NULL OR u.firebaseSyncedRole <> u.role")
     Slice<User> findUsersWithUnsyncedRoles(Pageable pageable);
+
+    /**
+     * Find the names and profile pictures of the enabled users among the IDs.
+     *
+     * @param ids the IDs to look for
+     * @return the users found, in no particular order
+     */
+    @Query("""
+            select new com.triphuddle.api.user.dto.UserSummaryResponse(u.id, u.firstName, u.lastName, p.profilePictureUrl)
+            from User u left join UserProfile p on p.user = u and p.deletedAt is null
+            where u.id in :ids and u.deletedAt is null and u.disabledAt is null""")
+    List<UserSummaryResponse> findSummaries(@Param("ids") Collection<UUID> ids);
 }

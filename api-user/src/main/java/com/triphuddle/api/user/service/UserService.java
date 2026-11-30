@@ -24,6 +24,7 @@ import com.triphuddle.common.service.FirebaseUserService;
 import com.triphuddle.api.user.dto.RegisterRequest;
 import com.triphuddle.api.user.dto.UpdateUserRequest;
 import com.triphuddle.api.user.dto.UserResponse;
+import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.mapper.UserMapper;
 import com.triphuddle.api.user.repository.UserRepository;
@@ -36,6 +37,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -55,6 +59,8 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
     private final FirebaseUserService firebaseUserService;
     private final RabbitMQMessageProducer messageProducer;
     private final UserTravelDocumentService travelDocumentService;
+
+    static final int MAX_SUMMARIES = 100;
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -187,13 +193,33 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
     }
 
     /**
+     * Find the names and pictures of up to {@value #MAX_SUMMARIES} users, in the order asked; deleted, disabled and
+     * unknown users are left out.
+     *
+     * @param ids the IDs of the users
+     * @return the users found
+     */
+    @Transactional(readOnly = true)
+    public List<UserSummaryResponse> findSummaries(List<UUID> ids) {
+        LinkedHashSet<UUID> distinct = new LinkedHashSet<>(ids);
+        if (distinct.isEmpty() || distinct.size() > MAX_SUMMARIES) {
+            throw new IllegalStateException("Ask for between 1 and %d users".formatted(MAX_SUMMARIES));
+        }
+
+        Map<UUID, UserSummaryResponse> found = new HashMap<>();
+        userRepository.findSummaries(distinct).forEach(summary -> found.put(summary.id(), summary));
+        return distinct.stream().map(found::get).filter(Objects::nonNull).toList();
+    }
+
+    /**
      * Email a password reset link, in the background; an unknown email address is ignored.
      *
      * @param email the email address of the user
      */
     public void resetPassword(String email) {
         CompletableFuture.runAsync(() -> {
-            var userOpt = userRepository.findByEmail(email);
+            // Case-insensitive, as people type their address in the signed-out form; the link goes to the stored one.
+            var userOpt = userRepository.findByEmailIgnoreCase(email);
             if (userOpt.isEmpty()) {
                 log.warn("Password reset requested for unknown email: {}", email);
                 return;
@@ -201,11 +227,11 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
 
             User user = userOpt.get();
             try {
-                String resetLink = firebaseUserService.generatePasswordResetLink(email);
+                String resetLink = firebaseUserService.generatePasswordResetLink(user.getEmail());
                 messageProducer.publishAfterCommit(
                         new SendEmailRequest(
                                 NotificationEmailType.PASSWORD_RESET,
-                                email,
+                                user.getEmail(),
                                 Map.of(
                                         "firstName", user.getFirstName(),
                                         "resetUrl", resetLink

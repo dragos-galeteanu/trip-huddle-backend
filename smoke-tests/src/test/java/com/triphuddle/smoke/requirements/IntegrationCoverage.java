@@ -117,6 +117,16 @@ final class IntegrationCoverage {
     void usr8() {
     }
 
+    @Requirement({"FR-29", "USR-9"})
+    @CoveredBy({"api-user:PasswordResetAndSummariesIT", "api-user:PasswordResetRequestCleanupJobTest"})
+    void usr9() {
+    }
+
+    @Requirement({"FR-30", "USR-10"})
+    @CoveredBy({"api-user:PasswordResetAndSummariesIT", "api-user:UserServiceTest"})
+    void usr10() {
+    }
+
     @Requirement("GRP-1")
     @CoveredBy({"api-group:GroupApiIT", "api-group:GroupMembershipServiceTest"})
     void grp1() {
@@ -317,6 +327,11 @@ final class IntegrationCoverage {
     @Requirement("DST-10")
     @CoveredBy({"api-destination:SocialAndSemanticIT", "api-destination:VisasIT"})
     void dst10() {
+    }
+
+    @Requirement({"FR-31", "DST-11"})
+    @CoveredBy({"api-destination:TripsIT"})
+    void dst11() {
     }
 
     @Requirement("NTF-1")

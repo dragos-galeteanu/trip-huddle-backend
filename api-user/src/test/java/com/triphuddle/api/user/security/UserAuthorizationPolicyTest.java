@@ -36,6 +36,14 @@ class UserAuthorizationPolicyTest
     }
 
     @Test
+    void everySignedInCallerMayLookUpNamesAndPictures() {
+        for (Caller caller : Caller.values()) {
+            assertThat(policy().canGetSummaries(caller.authentication())).as(caller.name())
+                    .isEqualTo(caller != Caller.ANONYMOUS);
+        }
+    }
+
+    @Test
     void usersChangeAndDeleteOnlyThemselves() {
         UUID me = UUID.randomUUID();
         UpdateUserRequest myUpdate = UpdateUserRequest.builder().id(me).build();

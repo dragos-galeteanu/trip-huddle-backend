@@ -29,6 +29,16 @@ public class UserAuthorizationPolicy implements BaseAuthorizationPolicy<Register
         return true;
     }
 
+    /**
+     * Any signed-in user may look up names and pictures, as they may read single users.
+     *
+     * @param authentication the caller
+     * @return true if the caller is signed in
+     */
+    public boolean canGetSummaries(Authentication authentication) {
+        return isAuthenticated(authentication);
+    }
+
     @Override
     public boolean canUpdate(Authentication authentication, UpdateUserRequest updateUserRequest) {
         return isAdminOrSupport(authentication) || isCurrentUser(authentication, updateUserRequest.getId());

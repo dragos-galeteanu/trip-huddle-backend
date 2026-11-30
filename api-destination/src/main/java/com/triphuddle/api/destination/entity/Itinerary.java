@@ -69,6 +69,10 @@ public class Itinerary extends BaseJpaEntity {
     @Column(name = "error", columnDefinition = "TEXT")
     private String error;
 
+    // Changes since it was written; not JPA's @Version, which would also count job bookkeeping.
+    @Column(name = "version", nullable = false)
+    private int version;
+
     @OneToMany(mappedBy = "itinerary", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("dayNumber asc")
     private List<ItineraryDay> days = new ArrayList<>();

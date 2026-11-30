@@ -13,6 +13,8 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a new visitor, I sign up with the account I made in Firebase, so that I get a TripHuddle user and a verification email.
 - As a new user, I open the link in that email to verify my address, and get a welcome email.
 - As a signed-in user, I ask for a password reset link by email.
+- As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
+- As a client showing members, participants or authors, I get the names and pictures of many users in one call.
 - As a user, I edit my profile (bio, country, pictures, social links) and my preferences (language, country, marketing emails).
 - As a user, I register my phone for push notifications, and unregister it when I sign out.
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on.
@@ -45,6 +47,8 @@ sequenceDiagram
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
 - **USR-7** Deleting a user removes their travel documents and tells the other services (`UserDeletedEvent`). Disabling tells the other services too (`UserDisabledEvent`), which stop serving the user.
 - **USR-8** Emails about tickets, subscriptions and itineraries go only to verified, active users.
+- **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
+- **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 
 ---
 
@@ -95,6 +99,8 @@ erDiagram
 
 Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
 
+**Password reset requests:** each reset email the signed-out form sends, in `user_password_reset_requests` (Flyway [V2](../src/main/resources/db/migration/V2__create_password_reset_requests.sql)), with the SHA-256 of the lower-cased address and of the IP address, never the values themselves. They exist only to count against the hourly limits, and `PasswordResetRequestCleanupJob` deletes them after a day (`app.password-reset.cleanup-cron`, 03:30 daily).
+
 **Travel documents:** each user's nationalities and residence permits, in `user_travel_documents`. Only countries, permit kinds and expiry dates are kept, never document numbers. They are removed when the user is deleted. Flyway's [V1](../src/main/resources/db/migration/V1__create_user_schema.sql) creates it; on a database baselined at `V1` (its tables existed before the migrations), create it by hand:
 
 ```sql
@@ -126,14 +132,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_profile_user ON user_profiles (user_id
 
 ## Endpoints
 
-All need a Firebase token except `verify-email`.
+All need a Firebase token except `verify-email` and `forgot-password`.
 
 | Method and path | Who may call it |
 |---|---|
 | `POST /api/v1/users/register` | any signed-in Firebase account |
 | `GET /api/v1/users/verify-email?token=` | public (link in the verification email) |
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
+| `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `GET /api/v1/users/batch?ids=` | any signed-in user; 1 to 100 IDs (422 otherwise). Returns `[{id, firstName, lastName, profilePictureUrl}]` in the order asked, without deleted, disabled or unknown users |
 | `PUT /api/v1/users` | the user themselves, Admin or Support |
 | `DELETE /api/v1/users/{id}/disable` | Admin or Support |
 | `DELETE /api/v1/users/{id}` | the user themselves |
@@ -179,6 +187,17 @@ sequenceDiagram
 
 Registering twice with the same Firebase account returns the existing user. If Firebase cannot be reached while setting the claims, registration still succeeds and the role sync job sets them later.
 
+## Forgot password
+
+The gateway lets `POST /api/v1/users/forgot-password` through without a token, and so does this service.
+
+1. The address is hashed (SHA-256, lower-cased) and so is the caller's IP address. The IP is the last entry of `X-Forwarded-For`, which the gateway appends and a caller cannot forge; a direct call uses the socket's address.
+2. If the address had 3 reset emails in the last hour (`app.password-reset.max-per-email-per-hour`), or the IP asked for 20 (`max-per-ip-per-hour`), nothing is sent.
+3. Otherwise the request is recorded and the same background reset as `reset-password` runs: an unknown address is ignored.
+4. The answer is 202 in every case, so the form never reveals whether an address has an account or hit a limit. A malformed address is a 400.
+
+Two requests at the same moment can both pass the count, so a limit may let one extra through.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -213,5 +232,8 @@ Registering twice with the same Firebase account returns the existing user. If F
 | `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
 | `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
+| `app.password-reset.max-per-email-per-hour` | `3` | reset emails the signed-out form sends one address in an hour |
+| `app.password-reset.max-per-ip-per-hour` | `20` | reset emails one IP address may ask for in an hour |
+| `app.password-reset.cleanup-cron` | `0 30 3 * * *` | when the day-old reset requests are deleted |
 | `firebase.project-id` | `jobbiegiggle` | Firebase project |
 | `firebase.enabled` | `true` | set to `false` to start without Firebase |

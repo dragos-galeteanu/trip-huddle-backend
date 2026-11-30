@@ -14,7 +14,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.core.convert.converter.Converter;
 
 /**
- * Security for the user service: every route needs a token except the email verification link.
+ * Security for the user service: every route needs a token except the email verification link and the
+ * signed-out password reset form.
  */
 @Configuration
 @EnableMethodSecurity
@@ -42,6 +43,7 @@ public class SecurityConfig implements BaseSecurityConfig {
                         .requestMatchers("/swagger-ui/**").permitAll()
                         .requestMatchers("/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/verify-email").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/users/forgot-password").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth ->
