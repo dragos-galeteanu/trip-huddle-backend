@@ -26,6 +26,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
 - As a traveller, I see my trip's expenses change live, and my phone tells me of a new one unless I muted the group's chat.
 - As a traveller, I follow what happened in my groups and trips in one feed: itineraries written, days rewritten, votes, comments, people joining.
+- As a traveller, I see on the bell how many things happened since I last looked, on any of my devices.
 
 ## Main flows
 
@@ -67,6 +68,7 @@ sequenceDiagram
 - **CHT-16** Huddle AI's message shows its proposal's status: `PROPOSED`, then the first outcome api-destination publishes (applied, rejected, stale or expired), which nothing changes after. Each user can read how many questions they have left today.
 - **CHT-17** A user's contacts are those who share an active group chat with them, without blocks either way or inactive users, and only contacts may start a new private chat with each other; Admin and Support may start one with anyone, and a chat already started still opens.
 - **CHT-18** Group members send polls of 2 to 6 options in their group's chat. Each member has one vote, which they change or take back until the poll closes, by hand (its author or a group admin) or at its time; after that, votes are refused. The counts are always those of the votes, whoever votes at the same moment.
+- **CHT-19** Each user's bell counts the feed entries others did after the user's own "seen up to" marker, up to 99 and whether there are more. The marker only moves forward, and marking it on one device updates the others.
 
 ---
 
@@ -253,6 +255,7 @@ All need a Firebase token. "Participants" includes those who left, for reading t
 | `GET /api/v1/chats/contacts?cursor=&limit=` | any signed-in user: `[{userId, groupIds}]`, everyone sharing an active group chat with them, without blocks either way or disabled and deleted users, by user ID |
 | `GET /api/v1/chats/conversations/{id}` | participants |
 | `GET /api/v1/chats/assistant/allowance` | any signed-in user, for themselves (see Huddle AI) |
+| `GET /api/v1/chats/activity/unread-count`, `PUT /api/v1/chats/activity/seen {upTo}` | any signed-in user, for themselves: the bell's count, and marking the feed seen |
 | `PUT /api/v1/chats/conversations/{id}/mute` `{isMuted, mutedUntil}` | participants, except customers of a support chat |
 | `POST /api/v1/chats/conversations/{id}/read` `{messageId}` | participants |
 | `GET /api/v1/chats/conversations/{id}/messages?before=&after=&limit=` | participants; Support and Admin for support chats |
@@ -317,6 +320,7 @@ sequenceDiagram
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 | `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
+| `ACTIVITY_SEEN` | `ActivityUnreadResponse` `{count, hasMore, seenUpTo}`: the user marked their feed seen on one of their devices; set the bell |
 
 Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, proposalStatus, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise. `POLL` messages carry `poll {question, options: [{id, label, voteCount, voterIds}], isMultipleChoice, voterCount, closesAt, closedAt, isClosed}` (see Polls), and null otherwise.
 
@@ -344,6 +348,7 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
 - **Once per event:** each entry keeps the ID of its event under a unique index, so a redelivered event adds nothing.
 - **Collapsing:** a voter's votes on one trip, and a trip's plan changes by anyone, within the same 10-minute window (fixed windows from the hour) share one entry, with the latest `params`, the latest `actorUserId` and a `count`.
 - **Live:** each new entry, and each collapsed one again with the same ID, is sent as `ACTIVITY_CREATED` to its audience.
+- **The bell:** `GET /api/v1/chats/activity/unread-count` gives `{count, hasMore, seenUpTo}`: the entries after the user's marker that someone else did (their own doings never count), at most 99, `hasMore` past that. `PUT /api/v1/chats/activity/seen {upTo}` moves the marker to the newest entry they saw (now when absent; a future time counts as now), never back, and sends `ACTIVITY_SEEN` with the new count to their other devices. Markers live in `activity_reads`, one per user; a deleted user's goes with them. A collapsed entry updated after the marker counts again.
 - **Retention:** a TTL index removes entries 90 days after they happened.
 - **Privacy:** a deleted user's doings are removed from every feed, and they are taken out of every audience. Someone who leaves a group keeps what they saw and gets nothing new, as with chat history.
 
@@ -476,7 +481,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
 - `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
 - `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12); a proposal's outcome shown once, and the allowance (CHT-16).
-- `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13); plan changes collapsed, deletions, itineraries started and titles (CHT-15).
+- `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13); plan changes collapsed, deletions, itineraries started and titles (CHT-15); the bell's count, its marker only moving forward, the cap at 99, and a deleted user's marker (CHT-19).
 - `ExpenseEventsIT`: expense changes to travellers, the push for a new expense and who it skips, and the feed entries (CHT-14).
 
 Each integration test empties the tables and the message and activity collections afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.

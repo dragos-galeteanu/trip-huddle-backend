@@ -9,27 +9,34 @@ import com.triphuddle.amqp.group.GroupMembershipCreatedEvent;
 import com.triphuddle.amqp.user.UserDeletedEvent;
 import com.triphuddle.api.chat.dto.ActivityResponse;
 import com.triphuddle.api.chat.dto.ChatEventType;
+import com.triphuddle.api.chat.entity.Activity;
+import com.triphuddle.api.chat.entity.ActivityRead;
+import com.triphuddle.api.chat.entity.ActivityType;
 import com.triphuddle.api.chat.messaging.ItineraryEventListener;
 import com.triphuddle.api.chat.messaging.TripEventListener;
 import com.triphuddle.common.dto.PageCursor;
 import com.triphuddle.testsupport.security.Caller;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.query.Query;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * CHT-13: the activity feed: what each source event records and for whom, redelivery, votes collapsed over 10
  * minutes, paging and filters, and deleted users. CHT-15: plan changes, deletions and itineraries started, plan
- * changes collapsed over 10 minutes, and entries naming what they concern.
+ * changes collapsed over 10 minutes, and entries naming what they concern. CHT-19: the bell's count of new
+ * entries.
  */
 class ActivityIT extends ChatApiSupport {
 
@@ -162,6 +169,67 @@ class ActivityIT extends ChatApiSupport {
         assertThat(find(entries, "PLAN_DELETED").get("actorUserId").asText()).isEqualTo(ana.toString());
         assertThat(broker.to(bob, ChatEventType.TRIP_UPDATED)).as("each change reaches the travellers live")
                 .hasSize(5);
+    }
+
+    @Test
+    void the_bell_counts_what_others_did_since_the_marker_which_only_moves_forward() throws Exception {
+        UUID ana = user();
+        UUID bob = user();
+        UUID planId = UUID.randomUUID();
+        Instant start = Instant.parse("2026-06-01T10:00:00Z");
+        List<UUID> both = List.of(ana, bob);
+        for (int minute = 0; minute < 3; minute++) {
+            tripEvents.onActivity(trip(planId, null, ana, both, TripActivityType.COMMENT_CREATED,
+                    start.plusSeconds(minute * 60L), Map.of("dayNumber", "1")));
+        }
+        tripEvents.onActivity(trip(planId, null, bob, both, TripActivityType.COMMENT_CREATED, start.plusSeconds(240),
+                Map.of("dayNumber", "1")));
+        String unread = ACTIVITY + "/unread-count";
+        String seen = ACTIVITY + "/seen";
+
+        JsonNode fresh = body(call(get(unread), Caller.CUSTOMER, bob).andExpect(status().isOk()));
+        assertThat(fresh.get("count").asInt()).as("not his own").isEqualTo(3);
+        assertThat(fresh.get("seenUpTo").isNull()).isTrue();
+
+        JsonNode marked = body(call(put(seen), Caller.CUSTOMER, bob, Map.of("upTo", start.plusSeconds(60)))
+                .andExpect(status().isOk()));
+        assertThat(marked.get("count").asInt()).isEqualTo(1);
+        assertThat(broker.to(bob, ChatEventType.ACTIVITY_SEEN)).as("for his other devices").hasSize(1);
+        call(put(seen), Caller.CUSTOMER, bob, Map.of("upTo", start)).andExpect(status().isOk());
+        JsonNode notBack = body(call(get(unread), Caller.CUSTOMER, bob));
+        assertThat(notBack.get("count").asInt()).as("the marker never moves back").isEqualTo(1);
+        assertThat(Instant.parse(notBack.get("seenUpTo").asText())).isEqualTo(start.plusSeconds(60));
+
+        call(put(seen), Caller.CUSTOMER, bob).andExpect(status().isOk());
+        assertThat(body(call(get(unread), Caller.CUSTOMER, bob)).get("count").asInt()).isZero();
+        assertThat(body(call(get(unread), Caller.CUSTOMER, ana)).get("count").asInt()).as("each their own").isOne();
+        call(get(unread), Caller.ANONYMOUS, bob).andExpect(status().isUnauthorized());
+
+        userEvents.onUserDeleted(new UserDeletedEvent(bob));
+        assertThat(mongo.count(new Query(), ActivityRead.class)).as("a deleted user's marker goes").isZero();
+    }
+
+    @Test
+    void past_99_the_bell_says_there_are_more() throws Exception {
+        UUID ana = user();
+        UUID bob = user();
+        List<Activity> many = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            Activity activity = new Activity();
+            activity.setAudienceUserIds(List.of(ana, bob));
+            activity.setActorUserId(ana);
+            activity.setType(ActivityType.COMMENT_CREATED);
+            activity.setParams(Map.of());
+            activity.setOccurredAt(Instant.parse("2026-06-01T10:00:00Z").plusSeconds(i));
+            activity.setSourceEventId("bulk:" + i);
+            many.add(activity);
+        }
+        mongo.insertAll(many);
+
+        JsonNode unread = body(call(get(ACTIVITY + "/unread-count"), Caller.CUSTOMER, bob));
+
+        assertThat(unread.get("count").asInt()).isEqualTo(99);
+        assertThat(unread.get("hasMore").asBoolean()).isTrue();
     }
 
     @Test

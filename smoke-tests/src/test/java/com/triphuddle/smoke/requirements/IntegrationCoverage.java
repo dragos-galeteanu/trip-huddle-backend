@@ -355,6 +355,11 @@ final class IntegrationCoverage {
     void cht18() {
     }
 
+    @Requirement("CHT-19")
+    @CoveredBy({"api-chat:ActivityIT"})
+    void cht19() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {

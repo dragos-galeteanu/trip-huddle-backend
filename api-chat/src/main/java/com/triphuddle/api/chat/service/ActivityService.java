@@ -6,8 +6,10 @@ import com.triphuddle.amqp.destination.TripPlanChangedEvent;
 import com.triphuddle.amqp.expense.ExpenseChangedEvent;
 import com.triphuddle.amqp.group.GroupMembershipCreatedEvent;
 import com.triphuddle.api.chat.dto.ActivityResponse;
+import com.triphuddle.api.chat.dto.ActivityUnreadResponse;
 import com.triphuddle.api.chat.dto.ChatEventType;
 import com.triphuddle.api.chat.entity.Activity;
+import com.triphuddle.api.chat.entity.ActivityRead;
 import com.triphuddle.api.chat.entity.ActivityType;
 import com.triphuddle.api.chat.entity.Conversation;
 import com.triphuddle.api.chat.entity.ChatMessage;
@@ -48,6 +50,7 @@ import java.util.UUID;
 public class ActivityService {
 
     static final Duration COLLAPSE_WINDOW = Duration.ofMinutes(10);
+    static final int MAX_UNREAD = 99;
     // Text a comment's push carries, which the feed doesn't keep: a deleted comment would live on in it.
     private static final Set<String> PARAMS_NOT_KEPT = Set.of("preview");
 
@@ -189,7 +192,54 @@ public class ActivityService {
                 .getDeletedCount();
         mongoTemplate.updateMulti(new Query(Criteria.where("audienceUserIds").is(userId)),
                 new Update().pull("audienceUserIds", userId), Activity.class);
+        mongoTemplate.remove(new Query(Criteria.where("userId").is(userId)), ActivityRead.class);
         log.info("Activities of a deleted user forgotten [userId={}, removed={}]", userId, removed);
+    }
+
+    /**
+     * Count the feed entries new to a user since they last looked, for the bell: those others did, after their
+     * marker, at most 99 (and whether there are more).
+     *
+     * @param userId the user
+     * @return the count and the marker
+     */
+    public ActivityUnreadResponse unreadOf(UUID userId) {
+        Instant seenUpTo = seenUpTo(userId);
+        Criteria criteria = Criteria.where("audienceUserIds").is(userId).and("actorUserId").ne(userId);
+        if (seenUpTo != null) {
+            criteria = criteria.and("occurredAt").gt(seenUpTo);
+        }
+        long count = mongoTemplate.count(new Query(criteria).limit(MAX_UNREAD + 1), Activity.class);
+        return new ActivityUnreadResponse((int) Math.min(count, MAX_UNREAD), count > MAX_UNREAD, seenUpTo);
+    }
+
+    /**
+     * Mark the feed seen up to a moment, never moving the marker back, and tell the user's other devices.
+     *
+     * @param userId the user
+     * @param upTo the newest entry's time they saw, or null for now; later than now counts as now
+     * @return the count left and the marker
+     */
+    public ActivityUnreadResponse markSeen(UUID userId, Instant upTo) {
+        Instant now = Instant.now();
+        Instant at = upTo == null || upTo.isAfter(now) ? now : upTo;
+        Query query = new Query(Criteria.where("userId").is(userId));
+        // The query's userId is written on insert.
+        Update update = new Update().max("seenUpTo", at);
+        try {
+            mongoTemplate.upsert(query, update, ActivityRead.class);
+        } catch (DuplicateKeyException e) {
+            // Two first marks at once: the other inserted; this one applies to its document.
+            mongoTemplate.updateFirst(query, update, ActivityRead.class);
+        }
+        ActivityUnreadResponse unread = unreadOf(userId);
+        eventPublisher.publish(List.of(userId), ChatEventType.ACTIVITY_SEEN, null, unread);
+        return unread;
+    }
+
+    private Instant seenUpTo(UUID userId) {
+        ActivityRead read = mongoTemplate.findOne(new Query(Criteria.where("userId").is(userId)), ActivityRead.class);
+        return read == null ? null : read.getSeenUpTo();
     }
 
     /**

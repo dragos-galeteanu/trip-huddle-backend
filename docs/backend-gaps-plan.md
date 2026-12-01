@@ -604,3 +604,8 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 | 11 | Proposal list and status in chat | destination, chat | none | 10 (new types) |
 | 12 | Contacts, private chats between group members | chat | none | none |
 | 13 | Chat polls (if decided) | chat | none (Mongo fields) | none |
+
+## After the second round
+
+- **The bell (CHT-19):** the activity feed has a per-user "seen up to" marker (`activity_reads` in MongoDB) and `GET /api/v1/chats/activity/unread-count`, `PUT /api/v1/chats/activity/seen`. The count leaves out the user's own doings and stops at 99 with `hasMore`; the marker only moves forward and is sent to the user's other devices as `ACTIVITY_SEEN`.
+- **Still open:** the smoke flows (they need the Firebase test project's secrets, and Huddle AI, expenses and polls have none), and two design features with no backend: the itinerary "Share" button and the per-type notification settings.
