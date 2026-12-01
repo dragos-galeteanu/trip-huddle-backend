@@ -236,7 +236,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 | publishes | `UserTravelDocumentsUpdatedEvent` | travel documents are replaced; the whole set and `changedAt`, for `api-destination`, once saved |
 | publishes | `UserEmailVerifiedEvent` | a user verifies their email address |
 | publishes | `UserProfilePictureUpdatedEvent` | a profile or cover picture URL changes |
-| publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` |
+| publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` and `api-expense` |
 | publishes | `UserContactUpdatedEvent` | a user registers, verifies their email address, or changes their email address or name; the whole contact and `changedAt`, for `api-payment` |
 | publishes | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | a device is registered or unregistered for push |
 | consumes | `GroupInvitationAcceptedEvent` | an invitation is accepted in `api-group` |

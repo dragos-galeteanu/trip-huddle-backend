@@ -17,10 +17,10 @@ public final class TripErrorCodes {
     // the day is being rewritten.
     public static final String DAY_REWRITE_IN_PROGRESS = "DAY_REWRITE_IN_PROGRESS";
 
-    // AI planning is paused for today, for everyone.
+    // AI planning and questions are paused for today, for everyone: the day's token budget is spent (429).
     public static final String AI_PAUSED = "AI_PAUSED";
 
-    // the caller used today's AI requests.
+    // The caller used today's share of AI requests (429).
     public static final String AI_DAILY_LIMIT = "AI_DAILY_LIMIT";
 
     // the itinerary is not READY.

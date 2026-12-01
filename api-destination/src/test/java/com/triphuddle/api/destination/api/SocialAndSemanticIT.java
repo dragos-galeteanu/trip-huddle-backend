@@ -279,11 +279,11 @@ class SocialAndSemanticIT extends DestinationApiSupport {
             jdbc.update("insert into destination_ai_user_usage (user_id, day, generations) values (?, ?, 30)", ana,
                     LocalDate.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
             call(post(PLACES + "/" + lisbon + "/questions"), Caller.CUSTOMER, ana, Map.of("question", "Hi?"))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("AI_DAILY_LIMIT"));
             jdbc.update("insert into destination_ai_usage (day, input_tokens, output_tokens, jobs) "
                     + "values (?, 5000000, 0, 1)", LocalDate.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
             call(post(PLACES + "/" + lisbon + "/questions"), Caller.CUSTOMER, subscriber(), Map.of("question", "Hi?"))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("AI_PAUSED"));
         }
     }
 

@@ -38,6 +38,7 @@ import com.triphuddle.api.destination.service.AccessService;
 import com.triphuddle.api.destination.service.QuotaPeriod;
 import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
+import com.triphuddle.common.exception.TooManyRequestsException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -494,7 +495,7 @@ public class ItineraryService {
     private void requireWithinTokenLimit() {
         if (usageRepository.tokensOn(LocalDate.now(clock.withZone(ZoneOffset.UTC)))
                 >= contentProperties.dailyTokenHardLimit()) {
-            throw new BusinessRuleException(TripErrorCodes.AI_PAUSED,
+            throw new TooManyRequestsException(TripErrorCodes.AI_PAUSED,
                     "AI planning is paused for today; try again tomorrow");
         }
     }
@@ -502,7 +503,7 @@ public class ItineraryService {
     private void requireUserShare(UUID userId) {
         if (usageRepository.countGeneration(userId, LocalDate.now(clock.withZone(ZoneOffset.UTC)))
                 > contentProperties.maxGenerationsPerUserPerDay()) {
-            throw new BusinessRuleException(TripErrorCodes.AI_DAILY_LIMIT,
+            throw new TooManyRequestsException(TripErrorCodes.AI_DAILY_LIMIT,
                     "You've used today's AI requests; try again tomorrow");
         }
     }

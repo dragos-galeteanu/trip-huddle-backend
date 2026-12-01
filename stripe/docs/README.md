@@ -32,7 +32,6 @@ The sections below describe how it works.
 |---|---|
 | `StripeClient` | stripe-java's client, built from `integration.stripe.*` |
 | `StripeWebhooks` | `verify(payload, signatureHeader)` checks a webhook's signature and age and returns the `Event`; `parse(payload)` reads a stored event back; `isReadable(event)` says whether the event is in the API version the models are made for |
-
 | `StripeCustomerClient` | `create` a customer with an idempotency key; `updateContact` |
 | `StripeCheckoutClient` | `retrieve` a session's state; `createSubscriptionSession`: subscription mode, card and Link (cards bring Apple Pay and Google Pay), Stripe Tax, a required billing address saved on the customer, tax ID collection, and either our coupon or no promotion code box; `ensureCoupon` with our own ID, at most one redemption; `expireIfOpen` |
 | `StripeSubscriptionClient` | `retrieve` status and current period (read from the item, where the API keeps it now); `cancelNow` without proration or a final invoice; `setCancelAtPeriodEnd`; `switchPrice` to a new price and coupon, starting a new period now and charging the prorated difference at once, all or nothing |

@@ -207,13 +207,15 @@ class TripsIT extends TripApiSupport {
             jdbc.update("insert into destination_ai_user_usage (user_id, day, generations) values (?, ?, 30)",
                     traveller, today);
             call(post(PLANS + "/" + plan + "/itineraries"), Caller.CUSTOMER, traveller)
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("AI_DAILY_LIMIT"));
 
             jdbc.update("insert into destination_ai_usage (day, input_tokens, output_tokens, jobs) "
                     + "values (?, 5000000, 0, 1)", today);
             UUID other = planner(Map.of(ACCESS, "true", QUOTA, "5"));
             call(post(PLANS + "/" + plan(other, planRequest(2)) + "/itineraries"), Caller.CUSTOMER, other)
-                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("AI_PAUSED"))
                     .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("paused")));
         }
 

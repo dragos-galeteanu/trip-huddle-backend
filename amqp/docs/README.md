@@ -45,7 +45,7 @@ The sections below describe how it works.
   - Example: `group.membership.created.exchange` feeds `group.membership.created.queue` (`api-chat`), `.license.queue` (`api-license`) and `.payment.queue` (`api-payment`), all named in `GroupMembershipCreatedContract`.
   - The publisher sends once. `RabbitMQConfig` declares the exchanges and bindings listed in each domain's `*Exchanges` class: `GroupExchanges`, `UserExchanges` and `LicenseExchanges`.
   - It refuses to start if a binding names a queue no `*Queues` class lists.
-  - **Exchanges today:** the four group-membership events, group disabled and deleted, user disabled and deleted, and license subscription activated, canceled and ended. Group events and license activated and ended also feed `api-destination`'s `.destination` queues. `destination.itinerary.finished.exchange` (`DestinationExchanges`) feeds `api-chat` and `api-user`, and user deleted feeds `api-destination` too.
+  - **Exchanges today:** the four group-membership events, group disabled and deleted, user disabled and deleted, and license subscription activated, canceled and ended. Group events and license activated and ended also feed `api-destination`'s `.destination` queues. `destination.itinerary.finished.exchange` (`DestinationExchanges`) feeds `api-chat` and `api-user`, and user deleted feeds `api-destination` too. The trip plan changed and deleted exchanges feed `api-chat` and `api-expense`, and the trip activity exchange `api-chat`. The currency created, disabled and deleted exchanges (`PlatformExchanges`) feed their original queues and `api-expense`; `expense.changed.exchange` (`ExpenseExchanges`) feeds `api-chat`. `api-expense` also has `.expense` queues on the group membership, group disabled and deleted, and user deleted exchanges.
 - **Adding a consumer** to such an event: add a `XXX_<SERVICE>_QUEUE_NAME` and its DLQ to the contract, list them in the `*Queues` class, bind the queue in the `*Exchanges` class, and listen on it. The publisher doesn't change.
 - **Making a single-consumer event fan out:** add the exchange name to the contract, add it to the `*Exchanges` class with the existing queue, and change its publisher to the exchange. The existing consumer keeps its queue.
 - **Format**: JSON, through `Jackson2JsonMessageConverter`.
@@ -74,7 +74,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 |---|---|---|---|
 | `notification` | `SendEmailRequest` | `api-user`, `api-group` | `notification` |
 | `notification` | `SendPushRequest` | `api-chat` | `notification` |
-| `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` |
+| `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` and `api-expense` |
 | `user` | `UserContactUpdatedEvent`: email, name and whether the email is verified, on registering, verifying and changing them | `api-user` | `api-payment` |
 | `user` | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | `api-user` | `notification` |
 | `user` | `UserTravelDocumentsUpdatedEvent`: a user's nationalities and residence permits (`ResidencePermitKind`), the whole set with `changedAt` | `api-user` | `api-destination` |
@@ -102,7 +102,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `ai` | `AiTextCompletedEvent`, `AiEmbeddingCompletedEvent`: the answers, on the requester's queue in `AiQueues.REPLY_QUEUE_NAMES` | `openai` | the requester: `api-destination` on `ai.text.completed.destination.queue` and `ai.embedding.completed.destination.queue` |
 | `license` | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | `api-license` | `api-destination` |
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
-| `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
+| `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` and `api-expense` (copies of plans) |
 | `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`: plan updated or deleted, itinerary started or edited, days, votes, comments, proposals), with its travellers, actor and `params` (titles included), through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes, activity feed) |
 | `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
 | `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
@@ -133,7 +133,24 @@ flowchart LR
     L -- "ActivationRefused, Canceled, Resumed" --> PA
     PA -- SendEmailRequest --> N
     U -- "UserDevice*" --> N
-    PL[api-platform] -- reference data events --> X([no consumer yet])
+    PL[api-platform] -- "Country*" --> D[api-destination]
+    PL -- "Currency*" --> E[api-expense]
+    PL -- "Language*" --> X([no consumer yet])
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> D
+    L -- "LicenseSubscription*" --> D
+    U -- "UserDeleted, UserTravelDocumentsUpdated" --> D
+    CH -- AssistantRequested --> D
+    D -- "TripPlan*, TripActivity, ItineraryFinished, AssistantReplied" --> CH
+    D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
+    D -- "AiTextRequested, AiEmbeddingRequested" --> O[openai]
+    O -- "AiTextCompleted, AiEmbeddingCompleted" --> D
+    D -- SendPushRequest --> N
+    D -- "TripPlan*" --> E
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> E
+    U -- UserDeleted --> E
+    E -- ExpenseChanged --> CH
+    E -- ExpenseReminderRequested --> U
+    E -- SendPushRequest --> N
 ```
 
 ## Adding a message

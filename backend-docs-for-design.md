@@ -564,8 +564,10 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 | Status | Codes |
 |---|---|
 | 409 | `PROPOSAL_STALE`, `PROPOSAL_EXPIRED` (api-destination) |
-| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP`, `POLL_CLOSED` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
-| 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP`, `POLL_CLOSED` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
+| 429 | `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination), `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+
+Every daily or time-based limit is a `429`; a `422` is always a business rule, never a limit that passes with time.
 
 No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.
 
@@ -843,7 +845,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 | publishes | `UserTravelDocumentsUpdatedEvent` | travel documents are replaced; the whole set and `changedAt`, for `api-destination`, once saved |
 | publishes | `UserEmailVerifiedEvent` | a user verifies their email address |
 | publishes | `UserProfilePictureUpdatedEvent` | a profile or cover picture URL changes |
-| publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` |
+| publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` and `api-expense` |
 | publishes | `UserContactUpdatedEvent` | a user registers, verifies their email address, or changes their email address or name; the whole contact and `changedAt`, for `api-payment` |
 | publishes | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | a device is registered or unregistered for push |
 | consumes | `GroupInvitationAcceptedEvent` | an invitation is accepted in `api-group` |
@@ -1214,9 +1216,11 @@ erDiagram
         uuid conversationId
         uuid senderId
         string clientMessageId
-        enum kind "USER, SYSTEM or INTERNAL_NOTE"
+        enum kind "USER, SYSTEM, INTERNAL_NOTE, ASSISTANT or POLL"
         string body
         object systemEvent "SYSTEM only"
+        object assistant "ASSISTANT only"
+        object poll "POLL only"
         ObjectId replyToMessageId
         list attachments
         list reactions
@@ -1291,7 +1295,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_message_report_open
 
 ## Rules
 
-- **Private chats**: any platform user can open one with any other, unless either blocks the other. There is one per pair: opening it again returns the same conversation.
+- **Private chats**: a user opens a new one only with a contact, someone who shares an active group chat with them (`422` `NO_SHARED_GROUP` otherwise; Admin and Support with anyone), and never while either blocks the other. There is one per pair: opening it again returns the same conversation, even after they stop sharing a group.
 - **Group chats**: one per group, created and kept in step from `api-group`'s events. Group Admins are chat Admins and may delete anyone's message.
 - **Leaving a group**: the member keeps reading the history up to the moment they left, but cannot send, react or type, and receives no more events. Rejoining brings back the whole history.
 - **Disabled or deleted group**: its chat becomes read-only for everyone.
@@ -1415,7 +1419,6 @@ sequenceDiagram
 | `ITINERARY_FINISHED` | `ItineraryFinishedEvent` from api-destination, with no conversation; on each traveller's user topic |
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
-
 | `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 
@@ -1722,7 +1725,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /api/v1/destinations/visa-rules/imports` | Admin, Support; answers `202` |
 | `GET /visa-rules/imports` | staff |
 | `PUT /itineraries/{id}/days/{n}/order [itemIds]`, `POST /itineraries/{id}/days/{n}/items`, `DELETE /itineraries/{id}/items/{itemId}` | its travellers |
-| `PUT /trip-plans/{id}/votes {targetType, targetId, value}` | its travellers; `targetType` is `ITINERARY_ITEM` or `PLAN_PLACE` (a place of the plan), `value` 1 or -1. Answers the target's votes |
+| `PUT /trip-plans/{id}/votes {targetType, targetId, value}` | its travellers; `targetType` is `ITINERARY_ITEM`, `PLAN_PLACE` (a place of the plan) or `PROPOSAL` (an open Huddle AI proposal of the plan), `value` 1 or -1; any other target is `422`. Answers the target's votes |
 | `DELETE /trip-plans/{id}/votes?targetType=&targetId=` | its travellers, for their own vote; `204` even with no vote |
 | `GET /trip-plans/{id}/votes/summary` | its travellers, staff: `[{targetType, targetId, votes}]`, the most recently voted first |
 | `GET /me/votes/pending?groupId=` | the user, with the license of their own plans or the group's: `[{planId, planTitle, itineraryId, itemIds}]` for each upcoming trip |
@@ -1871,12 +1874,12 @@ api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some
 
 ## Votes and comments
 
-**Votes:** a traveller votes an item of any of the plan's itineraries, or one of the plan's destinations (`PLAN_PLACE`, by place ID), up (1) or down (-1).
+**Votes:** a traveller votes an item of any of the plan's itineraries (`ITINERARY_ITEM`), one of the plan's destinations (`PLAN_PLACE`, by place ID), or an open Huddle AI proposal of the plan (`PROPOSAL`), up (1) or down (-1).
 - **Once each:** voting again replaces the vote, and the same vote again changes nothing and publishes nothing. A partial unique index keeps one live vote per user and target, and a first vote is one `INSERT … ON CONFLICT`, so two at once end as one.
 - **Advisory:** votes never reorder or apply anything.
 - **In itineraries:** each item carries `votes {up, down, mine, voterIds}`, `voterIds` being up to 10 voters, the most recent first, and `commentCount`.
 - **Pending:** `/me/votes/pending` lists, for each plan not yet over (the user's own, or a group's with `groupId`), the items of its latest ready itinerary the user hasn't voted on.
-- **Proposals:** `PROPOSAL` votes are refused until Huddle AI's proposals exist.
+- **Proposals:** a `PROPOSAL` vote needs the proposal to be the plan's and still `PROPOSED` (`422` otherwise); votes already cast stay once it is decided. A proposal's votes come with it in `GET /assistant-proposals/{id}` and the plan's proposal list.
 
 **Comments:** on an item, 1 to 2,000 characters; a reply's parent is a comment on the same item that is not a reply itself.
 - **Deleting:** keeps the row: the comment shows with `isDeleted` and no text, so replies keep their place. Only live comments count in `commentCount`.
@@ -1950,7 +1953,7 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 
 ## Questions about a place
 
-- **Asking:** `POST .../questions` sends the `place-question` task (a strong model, with web search), with the place's facts and the question. Questions are limited to `max-question-length` (1,000).
+- **Asking:** `POST .../questions` sends the `place-question` task (a strong model, with web search), with the place's facts and the question. Questions are limited to `max-question-length` (1,000). They stop, with `429`, when the day's AI budget is spent (`AI_PAUSED`) or the asker used their daily share (`AI_DAILY_LIMIT`).
 - **The answer:** `answer`, `tips`, `caveats` and the cited pages. The model is told to stay on the trip.
 - **Private and limited:** each question and answer is the asker's alone. The daily token hard limit and each user's generation share apply. An answer over `question-pending-timeout-minutes` (30) late fails the question.
 
@@ -1973,14 +1976,16 @@ Every error has the body and general codes described in [common](../../common/do
 | `NO_LICENSE` | 422 | asking for an itinerary when no current license of the plan's owner includes AI itineraries |
 | `QUOTA_USED_UP` | 422 | asking for an itinerary when this month's are used up |
 | `DAY_REWRITE_IN_PROGRESS` | 422 | rewriting, reordering or applying a proposal to a day that is being rewritten |
-| `AI_PAUSED` | 422 | the service's AI budget for today is spent, for everyone |
-| `AI_DAILY_LIMIT` | 422 | the caller used today's AI requests |
+| `AI_PAUSED` | 429 | asking for an itinerary or a question's answer when the service's AI budget for today is spent, for everyone |
+| `AI_DAILY_LIMIT` | 429 | asking for an itinerary or a question's answer when the caller used today's AI requests |
 | `ITINERARY_NOT_READY` | 422 | changing an itinerary that is still being written or failed |
 | `PROPOSAL_CLOSED` | 422 | applying or rejecting a proposal that is no longer PROPOSED |
 | `PROPOSAL_STALE` | 409 | applying a proposal whose day changed since; it becomes STALE |
 | `PROPOSAL_EXPIRED` | 409 | applying or rejecting a proposal after 48 hours; it becomes EXPIRED |
 | `DOCUMENTS_ALREADY_ENTERED` | 422 | a travel documents reminder to someone who entered theirs |
 | `REMINDER_TOO_SOON` | 429 | a travel documents reminder to the same traveller on the same trip within 24 hours |
+
+Every daily or time-based limit answers `429`, its code saying which: `AI_PAUSED` and `AI_DAILY_LIMIT` reset at midnight UTC, `REMINDER_TOO_SOON` 24 hours after the last reminder. Business rules answer `422`.
 
 Other refusals (dates, places, votes, comments) answer `RULE_BROKEN` with a message. Access is refused with 403 `ACCESS_DENIED`, whether the caller has no license or is not a member.
 
@@ -2659,11 +2664,11 @@ sequenceDiagram
 
 - **Who:** the subscriber of a user subscription, or any admin of the group of a group one, from the local copy of group admins.
 - **When:**
-  - only while the subscription is `PENDING` and before its pending expiry;
-  - a `404` before api-license's pending event has arrived;
-  - a `409` while the license is still being pushed to Stripe;
-  - a `409` once the license is archived, as Stripe sells no inactive product; the subscription then times out.
-  - The payer's contact must have arrived from api-user, or it is a `409` too.
+  - only while the subscription is `PENDING` and before its pending expiry, otherwise `422` `RULE_BROKEN`;
+  - `404` `NOT_FOUND` before api-license's pending event has arrived;
+  - `422` `RETRY_LATER` while the license is still being pushed to Stripe;
+  - `422` `LICENSE_NOT_OFFERED` once the license is archived, as Stripe sells no inactive product; the subscription then times out.
+  - The payer's contact must have arrived from api-user, or it is `422` `RETRY_LATER` too.
 - **Reuse:** an open session with more than 5 minutes left is returned again rather than a new one.
 - **Customer:** one Stripe Customer per user or per group, made the first time with the payer's email. A user's own customer follows later changes to their email and name; a group's keeps the first payer's. The customer's address and business name come from checkout.
 - **Price:** the Stripe Price at the subscription's own list price, which may be older than the license's current one, so subscribers keep the price they were quoted.
@@ -2881,7 +2886,6 @@ Flyway's [V1](../src/main/resources/db/migration/V1__create_payment_schema.sql) 
 | consumes | `UserContactUpdatedEvent` | `user.contact.updated.queue` |
 | consumes | `UserDisabledEvent`, `UserDeletedEvent` | their `.payment` queues |
 | consumes | `GroupMembership*`, `GroupDisabledEvent`, `GroupDeletedEvent` | their `.payment` queues |
-
 | publishes | `PaymentSubscriptionActivatedEvent`, `PaymentSubscriptionRenewedEvent`, `PaymentSubscriptionPastDueEvent`, `PaymentSubscriptionEndedEvent`, `PaymentSubscriptionRenewalChangedEvent` | their `payment.subscription.*.queue`, once their transaction commits |
 | publishes | `SendEmailRequest` (`LICENSE_PAYMENT_SUCCEEDED`, `LICENSE_PAYMENT_FAILED`) | notification's email queue |
 
@@ -3143,7 +3147,7 @@ Every route needs a valid Firebase JWT except:
 | `GET /api/v1/licenses`, `GET /api/v1/licenses/*`, `GET /api/v1/licenses/*/price` | the license catalog and price quotes, e.g. for a pricing page |
 | `POST /api/v1/groups/invitations/accept`, `/reject` | the invitee may have no account; the token is the proof |
 | `/api/v1/users/verify-email` | the app's verification page posts the token from the email; the old `GET` links still work |
-| `/api/v1/users/forgot-password` | permitted here; no service route behind it yet |
+| `/api/v1/users/forgot-password` | the signed-out "forgot password" form; api-user always answers `202` and limits emails per address and IP |
 | `/api/v1/payments/webhook`, `/api/v1/payments/webhook/**` | Stripe calls it without a token; `api-payment` checks the Stripe signature |
 | `/ws/chats/**` | browsers cannot put a token on the WebSocket handshake; `api-chat` checks the one in the STOMP CONNECT frame |
 | `/actuator/health`, `/fallback` | health and fallback; health is the only actuator endpoint exposed, and any other under `/actuator` is refused |
@@ -3494,7 +3498,6 @@ The sections below describe how it works.
 |---|---|
 | `StripeClient` | stripe-java's client, built from `integration.stripe.*` |
 | `StripeWebhooks` | `verify(payload, signatureHeader)` checks a webhook's signature and age and returns the `Event`; `parse(payload)` reads a stored event back; `isReadable(event)` says whether the event is in the API version the models are made for |
-
 | `StripeCustomerClient` | `create` a customer with an idempotency key; `updateContact` |
 | `StripeCheckoutClient` | `retrieve` a session's state; `createSubscriptionSession`: subscription mode, card and Link (cards bring Apple Pay and Google Pay), Stripe Tax, a required billing address saved on the customer, tax ID collection, and either our coupon or no promotion code box; `ensureCoupon` with our own ID, at most one redemption; `expireIfOpen` |
 | `StripeSubscriptionClient` | `retrieve` status and current period (read from the item, where the API keeps it now); `cancelNow` without proration or a final invoice; `setCancelAtPeriodEnd`; `switchPrice` to a new price and coupon, starting a new period now and charging the prorated difference at once, all or nothing |
@@ -3576,7 +3579,7 @@ The sections below describe how it works.
   - Example: `group.membership.created.exchange` feeds `group.membership.created.queue` (`api-chat`), `.license.queue` (`api-license`) and `.payment.queue` (`api-payment`), all named in `GroupMembershipCreatedContract`.
   - The publisher sends once. `RabbitMQConfig` declares the exchanges and bindings listed in each domain's `*Exchanges` class: `GroupExchanges`, `UserExchanges` and `LicenseExchanges`.
   - It refuses to start if a binding names a queue no `*Queues` class lists.
-  - **Exchanges today:** the four group-membership events, group disabled and deleted, user disabled and deleted, and license subscription activated, canceled and ended. Group events and license activated and ended also feed `api-destination`'s `.destination` queues. `destination.itinerary.finished.exchange` (`DestinationExchanges`) feeds `api-chat` and `api-user`, and user deleted feeds `api-destination` too.
+  - **Exchanges today:** the four group-membership events, group disabled and deleted, user disabled and deleted, and license subscription activated, canceled and ended. Group events and license activated and ended also feed `api-destination`'s `.destination` queues. `destination.itinerary.finished.exchange` (`DestinationExchanges`) feeds `api-chat` and `api-user`, and user deleted feeds `api-destination` too. The trip plan changed and deleted exchanges feed `api-chat` and `api-expense`, and the trip activity exchange `api-chat`. The currency created, disabled and deleted exchanges (`PlatformExchanges`) feed their original queues and `api-expense`; `expense.changed.exchange` (`ExpenseExchanges`) feeds `api-chat`. `api-expense` also has `.expense` queues on the group membership, group disabled and deleted, and user deleted exchanges.
 - **Adding a consumer** to such an event: add a `XXX_<SERVICE>_QUEUE_NAME` and its DLQ to the contract, list them in the `*Queues` class, bind the queue in the `*Exchanges` class, and listen on it. The publisher doesn't change.
 - **Making a single-consumer event fan out:** add the exchange name to the contract, add it to the `*Exchanges` class with the existing queue, and change its publisher to the exchange. The existing consumer keeps its queue.
 - **Format**: JSON, through `Jackson2JsonMessageConverter`.
@@ -3605,7 +3608,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 |---|---|---|---|
 | `notification` | `SendEmailRequest` | `api-user`, `api-group` | `notification` |
 | `notification` | `SendPushRequest` | `api-chat` | `notification` |
-| `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` |
+| `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` and `api-expense` |
 | `user` | `UserContactUpdatedEvent`: email, name and whether the email is verified, on registering, verifying and changing them | `api-user` | `api-payment` |
 | `user` | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | `api-user` | `notification` |
 | `user` | `UserTravelDocumentsUpdatedEvent`: a user's nationalities and residence permits (`ResidencePermitKind`), the whole set with `changedAt` | `api-user` | `api-destination` |
@@ -3633,7 +3636,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `ai` | `AiTextCompletedEvent`, `AiEmbeddingCompletedEvent`: the answers, on the requester's queue in `AiQueues.REPLY_QUEUE_NAMES` | `openai` | the requester: `api-destination` on `ai.text.completed.destination.queue` and `ai.embedding.completed.destination.queue` |
 | `license` | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | `api-license` | `api-destination` |
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
-| `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
+| `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` and `api-expense` (copies of plans) |
 | `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`: plan updated or deleted, itinerary started or edited, days, votes, comments, proposals), with its travellers, actor and `params` (titles included), through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes, activity feed) |
 | `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
 | `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
@@ -3664,7 +3667,24 @@ flowchart LR
     L -- "ActivationRefused, Canceled, Resumed" --> PA
     PA -- SendEmailRequest --> N
     U -- "UserDevice*" --> N
-    PL[api-platform] -- reference data events --> X([no consumer yet])
+    PL[api-platform] -- "Country*" --> D[api-destination]
+    PL -- "Currency*" --> E[api-expense]
+    PL -- "Language*" --> X([no consumer yet])
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> D
+    L -- "LicenseSubscription*" --> D
+    U -- "UserDeleted, UserTravelDocumentsUpdated" --> D
+    CH -- AssistantRequested --> D
+    D -- "TripPlan*, TripActivity, ItineraryFinished, AssistantReplied" --> CH
+    D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
+    D -- "AiTextRequested, AiEmbeddingRequested" --> O[openai]
+    O -- "AiTextCompleted, AiEmbeddingCompleted" --> D
+    D -- SendPushRequest --> N
+    D -- "TripPlan*" --> E
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> E
+    U -- UserDeleted --> E
+    E -- ExpenseChanged --> CH
+    E -- ExpenseReminderRequested --> U
+    E -- SendPushRequest --> N
 ```
 
 ## Adding a message
@@ -3679,7 +3699,7 @@ flowchart LR
 
 # common
 
-Shared building blocks for the API services. It is a library, not a running service: every API service (`api-user`, `api-platform`, `api-group`, `api-chat`, `api-license`, `api-payment`, `api-destination`) depends on it and builds its controllers, services, repositories, mappers and security rules on it.
+Shared building blocks for the API services. It is a library, not a running service: every API service (`api-user`, `api-platform`, `api-group`, `api-chat`, `api-license`, `api-payment`, `api-destination`, `api-expense`) depends on it and builds its controllers, services, repositories, mappers and security rules on it.
 
 ## In short
 
@@ -4026,7 +4046,6 @@ and the services' dependencies on `common`'s test-jar go away.
 | `AbstractCrudApiIT<C, U, R>` | Every CRUD behaviour over HTTP: 201/200/404/400/401/403/422, pagination, disable, delete, security matrix. A resource supplies fixtures and gets about 25 tests |
 | `ArchitectureRules` | ArchUnit rules: endpoints have `@PreAuthorize`, controllers don't touch repositories, entities extend `BaseJpaEntity`, no field injection |
 | `JsonAssertions` | Helpers to read `Paginated<R>` and `ErrorResponse` bodies |
-
 | `RecordingMessageProducer` | Replaces `RabbitMQMessageProducer` in API ITs: records instead of sending, with `assertPublished(event, queue)` and `assertNothingPublished()` |
 | `RabbitContainerConfig` | A real RabbitMQ container, imported only by messaging ITs, which send a real message and check the listener's effect. That covers JSON serialisation, queue names and the dead-letter setup |
 
@@ -4646,7 +4665,7 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 
 | Source | IDs | Examples |
 |---|---|---|
-| Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
+| Root README, "End-to-end flows" | 6 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Asking Huddle AI in the group chat; Checking visas; Getting help from support |
 | Root README, "Software requirements" | FR-1 to FR-41, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
 | Each service's README | 114 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-19, … |
 
@@ -4842,7 +4861,7 @@ What the tests still leave out, and why:
 
 eureka-server has one integration test and no gate, as its only class is the application.
 
-Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 121 requirements: 94 have a test (85 through integration tests, the rest through smoke tests), and 27 are left, almost all `FR-` IDs waiting for their flow. One of the five flows, "Getting help from support", has its smoke test. None has run yet: they need the Firebase test project and its secrets.
+Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 166 requirements (FR-1 to FR-41, NFR-1 to NFR-11 and 114 module IDs): 139 have a test (130 through integration tests, 9 through the support flow's smoke test), and 27 are left: FR-3 to FR-9, FR-11 to FR-27, NFR-2, NFR-3 and NFR-9, waiting for their flows. One of the six flows, "Getting help from support", has its smoke test; expenses and polls have no flow yet. The numbers come from `smoke-tests/target/traceability.md`, written by every run of the check. None has run yet: they need the Firebase test project and its secrets.
 
 Where the plan changed:
 

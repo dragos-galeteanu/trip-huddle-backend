@@ -535,8 +535,10 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 | Status | Codes |
 |---|---|
 | 409 | `PROPOSAL_STALE`, `PROPOSAL_EXPIRED` (api-destination) |
-| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP`, `POLL_CLOSED` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
-| 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP`, `POLL_CLOSED` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
+| 429 | `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination), `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+
+Every daily or time-based limit is a `429`; a `422` is always a business rule, never a limit that passes with time.
 
 No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.
 

@@ -140,7 +140,7 @@ class VotesCommentsAndRemindersIT extends TripApiSupport {
         }
 
         @Test
-        void a_destination_of_the_plan_can_be_voted_on_but_nothing_outside_it_nor_a_proposal_yet() throws Exception {
+        void a_destination_of_the_plan_can_be_voted_on_but_nothing_outside_it_nor_an_unknown_proposal() throws Exception {
             vote(ana, "PLAN_PLACE", lisbon, 1).andExpect(status().isOk()).andExpect(jsonPath("$.votes.up").value(1));
             vote(ana, "PLAN_PLACE", museum, 1).andExpect(status().isUnprocessableEntity());
             vote(ana, "ITINERARY_ITEM", UUID.randomUUID(), 1).andExpect(status().isUnprocessableEntity());

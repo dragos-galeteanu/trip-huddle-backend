@@ -112,9 +112,11 @@ erDiagram
         uuid conversationId
         uuid senderId
         string clientMessageId
-        enum kind "USER, SYSTEM or INTERNAL_NOTE"
+        enum kind "USER, SYSTEM, INTERNAL_NOTE, ASSISTANT or POLL"
         string body
         object systemEvent "SYSTEM only"
+        object assistant "ASSISTANT only"
+        object poll "POLL only"
         ObjectId replyToMessageId
         list attachments
         list reactions
@@ -189,7 +191,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_message_report_open
 
 ## Rules
 
-- **Private chats**: any platform user can open one with any other, unless either blocks the other. There is one per pair: opening it again returns the same conversation.
+- **Private chats**: a user opens a new one only with a contact, someone who shares an active group chat with them (`422` `NO_SHARED_GROUP` otherwise; Admin and Support with anyone), and never while either blocks the other. There is one per pair: opening it again returns the same conversation, even after they stop sharing a group.
 - **Group chats**: one per group, created and kept in step from `api-group`'s events. Group Admins are chat Admins and may delete anyone's message.
 - **Leaving a group**: the member keeps reading the history up to the moment they left, but cannot send, react or type, and receives no more events. Rejoining brings back the whole history.
 - **Disabled or deleted group**: its chat becomes read-only for everyone.
@@ -313,7 +315,6 @@ sequenceDiagram
 | `ITINERARY_FINISHED` | `ItineraryFinishedEvent` from api-destination, with no conversation; on each traveller's user topic |
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
-
 | `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 

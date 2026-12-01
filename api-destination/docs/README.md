@@ -134,7 +134,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /api/v1/destinations/visa-rules/imports` | Admin, Support; answers `202` |
 | `GET /visa-rules/imports` | staff |
 | `PUT /itineraries/{id}/days/{n}/order [itemIds]`, `POST /itineraries/{id}/days/{n}/items`, `DELETE /itineraries/{id}/items/{itemId}` | its travellers |
-| `PUT /trip-plans/{id}/votes {targetType, targetId, value}` | its travellers; `targetType` is `ITINERARY_ITEM` or `PLAN_PLACE` (a place of the plan), `value` 1 or -1. Answers the target's votes |
+| `PUT /trip-plans/{id}/votes {targetType, targetId, value}` | its travellers; `targetType` is `ITINERARY_ITEM`, `PLAN_PLACE` (a place of the plan) or `PROPOSAL` (an open Huddle AI proposal of the plan), `value` 1 or -1; any other target is `422`. Answers the target's votes |
 | `DELETE /trip-plans/{id}/votes?targetType=&targetId=` | its travellers, for their own vote; `204` even with no vote |
 | `GET /trip-plans/{id}/votes/summary` | its travellers, staff: `[{targetType, targetId, votes}]`, the most recently voted first |
 | `GET /me/votes/pending?groupId=` | the user, with the license of their own plans or the group's: `[{planId, planTitle, itineraryId, itemIds}]` for each upcoming trip |
@@ -283,12 +283,12 @@ api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some
 
 ## Votes and comments
 
-**Votes:** a traveller votes an item of any of the plan's itineraries, or one of the plan's destinations (`PLAN_PLACE`, by place ID), up (1) or down (-1).
+**Votes:** a traveller votes an item of any of the plan's itineraries (`ITINERARY_ITEM`), one of the plan's destinations (`PLAN_PLACE`, by place ID), or an open Huddle AI proposal of the plan (`PROPOSAL`), up (1) or down (-1).
 - **Once each:** voting again replaces the vote, and the same vote again changes nothing and publishes nothing. A partial unique index keeps one live vote per user and target, and a first vote is one `INSERT … ON CONFLICT`, so two at once end as one.
 - **Advisory:** votes never reorder or apply anything.
 - **In itineraries:** each item carries `votes {up, down, mine, voterIds}`, `voterIds` being up to 10 voters, the most recent first, and `commentCount`.
 - **Pending:** `/me/votes/pending` lists, for each plan not yet over (the user's own, or a group's with `groupId`), the items of its latest ready itinerary the user hasn't voted on.
-- **Proposals:** `PROPOSAL` votes are refused until Huddle AI's proposals exist.
+- **Proposals:** a `PROPOSAL` vote needs the proposal to be the plan's and still `PROPOSED` (`422` otherwise); votes already cast stay once it is decided. A proposal's votes come with it in `GET /assistant-proposals/{id}` and the plan's proposal list.
 
 **Comments:** on an item, 1 to 2,000 characters; a reply's parent is a comment on the same item that is not a reply itself.
 - **Deleting:** keeps the row: the comment shows with `isDeleted` and no text, so replies keep their place. Only live comments count in `commentCount`.
@@ -362,7 +362,7 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 
 ## Questions about a place
 
-- **Asking:** `POST .../questions` sends the `place-question` task (a strong model, with web search), with the place's facts and the question. Questions are limited to `max-question-length` (1,000).
+- **Asking:** `POST .../questions` sends the `place-question` task (a strong model, with web search), with the place's facts and the question. Questions are limited to `max-question-length` (1,000). They stop, with `429`, when the day's AI budget is spent (`AI_PAUSED`) or the asker used their daily share (`AI_DAILY_LIMIT`).
 - **The answer:** `answer`, `tips`, `caveats` and the cited pages. The model is told to stay on the trip.
 - **Private and limited:** each question and answer is the asker's alone. The daily token hard limit and each user's generation share apply. An answer over `question-pending-timeout-minutes` (30) late fails the question.
 
@@ -385,14 +385,16 @@ Every error has the body and general codes described in [common](../../common/do
 | `NO_LICENSE` | 422 | asking for an itinerary when no current license of the plan's owner includes AI itineraries |
 | `QUOTA_USED_UP` | 422 | asking for an itinerary when this month's are used up |
 | `DAY_REWRITE_IN_PROGRESS` | 422 | rewriting, reordering or applying a proposal to a day that is being rewritten |
-| `AI_PAUSED` | 422 | the service's AI budget for today is spent, for everyone |
-| `AI_DAILY_LIMIT` | 422 | the caller used today's AI requests |
+| `AI_PAUSED` | 429 | asking for an itinerary or a question's answer when the service's AI budget for today is spent, for everyone |
+| `AI_DAILY_LIMIT` | 429 | asking for an itinerary or a question's answer when the caller used today's AI requests |
 | `ITINERARY_NOT_READY` | 422 | changing an itinerary that is still being written or failed |
 | `PROPOSAL_CLOSED` | 422 | applying or rejecting a proposal that is no longer PROPOSED |
 | `PROPOSAL_STALE` | 409 | applying a proposal whose day changed since; it becomes STALE |
 | `PROPOSAL_EXPIRED` | 409 | applying or rejecting a proposal after 48 hours; it becomes EXPIRED |
 | `DOCUMENTS_ALREADY_ENTERED` | 422 | a travel documents reminder to someone who entered theirs |
 | `REMINDER_TOO_SOON` | 429 | a travel documents reminder to the same traveller on the same trip within 24 hours |
+
+Every daily or time-based limit answers `429`, its code saying which: `AI_PAUSED` and `AI_DAILY_LIMIT` reset at midnight UTC, `REMINDER_TOO_SOON` 24 hours after the last reminder. Business rules answer `422`.
 
 Other refusals (dates, places, votes, comments) answer `RULE_BROKEN` with a message. Access is refused with 403 `ACCESS_DENIED`, whether the caller has no license or is not a member.
 

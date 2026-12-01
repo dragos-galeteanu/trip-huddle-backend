@@ -1,5 +1,6 @@
 package com.triphuddle.api.destination.social;
 
+import com.triphuddle.common.exception.TooManyRequestsException;
 import com.triphuddle.common.filter.CursorPaginationFilter;
 import com.triphuddle.common.dto.PageCursor;
 import com.triphuddle.common.dto.CursorPaginated;
@@ -12,6 +13,7 @@ import com.triphuddle.amqp.ai.AiTextCompletedContract;
 import com.triphuddle.amqp.ai.AiTextCompletedEvent;
 import com.triphuddle.amqp.ai.AiTextRequestedContract;
 import com.triphuddle.amqp.ai.AiTextRequestedEvent;
+import com.triphuddle.api.destination.trip.TripErrorCodes;
 import com.triphuddle.api.destination.config.ContentProperties;
 import com.triphuddle.api.destination.config.SocialProperties;
 import com.triphuddle.api.destination.content.ContentService;
@@ -82,10 +84,12 @@ public class QuestionService {
         Place place = placeQueryService.visiblePlace(placeId, false);
         LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
         if (usageRepository.tokensOn(today) >= contentProperties.dailyTokenHardLimit()) {
-            throw new IllegalStateException("Questions are paused for today; try again tomorrow");
+            throw new TooManyRequestsException(TripErrorCodes.AI_PAUSED,
+                    "Questions are paused for today; try again tomorrow");
         }
         if (usageRepository.countGeneration(userId, today) > contentProperties.maxGenerationsPerUserPerDay()) {
-            throw new IllegalStateException("You've used today's AI requests; try again tomorrow");
+            throw new TooManyRequestsException(TripErrorCodes.AI_DAILY_LIMIT,
+                    "You've used today's AI requests; try again tomorrow");
         }
 
         PlaceQuestion asked = new PlaceQuestion();

@@ -502,7 +502,7 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 > **Built.** Changes from what follows:
 > - Codes were given to the refusals the trip, chat, expense, group and checkout screens branch on, in `TripErrorCodes`, `ChatErrorCodes`, `ExpenseErrorCodes`, `GroupErrorCodes` and `PaymentErrorCodes`. The other refusals (about 200, mostly form rules and staff tools) answer `RULE_BROKEN`.
-> - No status changed: `AI_PAUSED` and `AI_DAILY_LIMIT` stay 422.
+> - No status changed then. Later, so that every limit that passes with time is a `429`, `AI_PAUSED` and `AI_DAILY_LIMIT` moved from 422 to 429, for itineraries and questions about places alike.
 > - `POST /verify-email` answers 404 `NOT_FOUND` for an unknown or used token, with no `TOKEN_UNKNOWN` or `TOKEN_USED`: a used token is cleared, so the two can't be told apart.
 > - `app.base-url` is gone. The welcome email's `appUrl` pointed at the gateway too, and now opens the web app.
 > - "Staff" for the listings is Admin, Support and Inspector.

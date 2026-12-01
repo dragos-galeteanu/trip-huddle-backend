@@ -114,11 +114,11 @@ sequenceDiagram
 
 - **Who:** the subscriber of a user subscription, or any admin of the group of a group one, from the local copy of group admins.
 - **When:**
-  - only while the subscription is `PENDING` and before its pending expiry;
-  - a `404` before api-license's pending event has arrived;
-  - a `409` while the license is still being pushed to Stripe;
-  - a `409` once the license is archived, as Stripe sells no inactive product; the subscription then times out.
-  - The payer's contact must have arrived from api-user, or it is a `409` too.
+  - only while the subscription is `PENDING` and before its pending expiry, otherwise `422` `RULE_BROKEN`;
+  - `404` `NOT_FOUND` before api-license's pending event has arrived;
+  - `422` `RETRY_LATER` while the license is still being pushed to Stripe;
+  - `422` `LICENSE_NOT_OFFERED` once the license is archived, as Stripe sells no inactive product; the subscription then times out.
+  - The payer's contact must have arrived from api-user, or it is `422` `RETRY_LATER` too.
 - **Reuse:** an open session with more than 5 minutes left is returned again rather than a new one.
 - **Customer:** one Stripe Customer per user or per group, made the first time with the payer's email. A user's own customer follows later changes to their email and name; a group's keeps the first payer's. The customer's address and business name come from checkout.
 - **Price:** the Stripe Price at the subscription's own list price, which may be older than the license's current one, so subscribers keep the price they were quoted.
@@ -336,6 +336,5 @@ Flyway's [V1](../src/main/resources/db/migration/V1__create_payment_schema.sql) 
 | consumes | `UserContactUpdatedEvent` | `user.contact.updated.queue` |
 | consumes | `UserDisabledEvent`, `UserDeletedEvent` | their `.payment` queues |
 | consumes | `GroupMembership*`, `GroupDisabledEvent`, `GroupDeletedEvent` | their `.payment` queues |
-
 | publishes | `PaymentSubscriptionActivatedEvent`, `PaymentSubscriptionRenewedEvent`, `PaymentSubscriptionPastDueEvent`, `PaymentSubscriptionEndedEvent`, `PaymentSubscriptionRenewalChangedEvent` | their `payment.subscription.*.queue`, once their transaction commits |
 | publishes | `SendEmailRequest` (`LICENSE_PAYMENT_SUCCEEDED`, `LICENSE_PAYMENT_FAILED`) | notification's email queue |
