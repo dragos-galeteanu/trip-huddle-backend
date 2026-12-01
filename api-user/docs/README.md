@@ -17,7 +17,7 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a client showing members, participants or authors, I get the names and pictures of many users in one call.
 - As a user, I edit my profile (bio, country, pictures, social links) and my preferences (language, country, marketing emails).
 - As a user, I register my phone for push notifications, and unregister it when I sign out.
-- As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on.
+- As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on, and I get an email when my group's admin reminds me to.
 - As a user, I delete my account, and other services forget what they kept about me.
 - As a support agent or admin, I disable a user who breaks the rules.
 
@@ -46,7 +46,7 @@ sequenceDiagram
 - **USR-5** Push device tokens are passed on to `notification`, which owns them.
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
 - **USR-7** Deleting a user removes their travel documents and tells the other services (`UserDeletedEvent`). Disabling tells the other services too (`UserDisabledEvent`), which stop serving the user.
-- **USR-8** Emails about tickets, subscriptions and itineraries go only to verified, active users.
+- **USR-8** Emails about tickets, subscriptions, itineraries and travel documents reminders go only to verified, active users.
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 
@@ -206,7 +206,7 @@ Two requests at the same moment can both pass the count, so a limit may let one 
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | `SendEmailRequest` | verification, welcome, password reset, pictures updated, support tickets, license subscriptions, itineraries |
+| publishes | `SendEmailRequest` | verification, welcome, password reset, pictures updated, support tickets, license subscriptions, itineraries, travel documents reminders |
 | publishes | `UserRegisteredEvent` | a user registers |
 | publishes | `UserTravelDocumentsUpdatedEvent` | travel documents are replaced; the whole set and `changedAt`, for `api-destination`, once saved |
 | publishes | `UserEmailVerifiedEvent` | a user verifies their email address |
@@ -224,6 +224,7 @@ Two requests at the same moment can both pass the count, so a limit may let one 
 | consumes | `LicenseSubscriptionCanceledEvent` | emails the customer that their subscription will not renew, and until when it runs |
 | consumes | `LicenseSubscriptionEndedEvent` | emails the customer when their subscription expired; one ended early gets no email |
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.user.queue`; emails whoever asked when it is READY (verified, active users only) |
+| consumes | `TravelDocumentsReminderRequestedEvent` | on `destination.travel-documents.reminder.requested.queue`; emails the traveller `TRAVEL_DOCUMENTS_REMINDER` with links to their travel documents (`<frontend-url>/account/travel-documents`) and the trip (verified, active users only) |
 
 ## Settings
 

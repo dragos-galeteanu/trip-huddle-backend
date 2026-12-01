@@ -158,8 +158,9 @@ public class TripController {
     @GetMapping("/trip-plans/{planId}/itineraries")
     @Operation(summary = "Get a plan's itineraries")
     @PreAuthorize("@TripPolicy.canGetById(authentication, #planId)")
-    public ResponseEntity<List<ItineraryResponse>> itineraries(@PathVariable UUID planId) {
-        return ResponseEntity.ok(itineraryService.getForPlan(planId));
+    public ResponseEntity<List<ItineraryResponse>> itineraries(@PathVariable UUID planId,
+                                                               Authentication authentication) {
+        return ResponseEntity.ok(itineraryService.getForPlan(planId, SecurityUtils.extractUserId(authentication)));
     }
 
     /**
@@ -171,8 +172,9 @@ public class TripController {
     @GetMapping("/itineraries/{itineraryId}")
     @Operation(summary = "Get an itinerary")
     @PreAuthorize("@TripPolicy.canReadItinerary(authentication, #itineraryId)")
-    public ResponseEntity<ItineraryResponse> itinerary(@PathVariable UUID itineraryId) {
-        return ResponseEntity.ok(itineraryService.get(itineraryId));
+    public ResponseEntity<ItineraryResponse> itinerary(@PathVariable UUID itineraryId,
+                                                       Authentication authentication) {
+        return ResponseEntity.ok(itineraryService.get(itineraryId, SecurityUtils.extractUserId(authentication)));
     }
 
     /**

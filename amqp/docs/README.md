@@ -102,8 +102,9 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `license` | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | `api-license` | `api-destination` |
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
-| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets) |
-| `notification` | `SendPushRequest` for finished itineraries, `SendEmailRequest` `ITINERARY_READY` | `api-destination`, `api-user` | `notification` |
+| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `destination` | `TravelDocumentsReminderRequestedEvent`: a group admin's reminder to a traveller to enter their travel documents | `api-destination` | `api-user` (email) |
+| `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY` and `TRAVEL_DOCUMENTS_REMINDER` | `api-destination`, `api-user`, `api-chat` | `notification` |
 
 Messages on a queue with no consumer stay there until one is added.
 

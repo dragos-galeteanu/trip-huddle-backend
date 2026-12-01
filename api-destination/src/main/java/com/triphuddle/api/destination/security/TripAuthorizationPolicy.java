@@ -3,8 +3,10 @@ package com.triphuddle.api.destination.security;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.api.destination.dto.TripPlanRequest;
 import com.triphuddle.api.destination.entity.Itinerary;
+import com.triphuddle.api.destination.entity.ItineraryComment;
 import com.triphuddle.api.destination.entity.TripPlan;
 import com.triphuddle.api.destination.repository.GroupMemberRepository;
+import com.triphuddle.api.destination.repository.ItineraryCommentRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
 import com.triphuddle.api.destination.repository.TripPlanRepository;
 import com.triphuddle.api.destination.service.AccessService;
@@ -33,6 +35,7 @@ public class TripAuthorizationPolicy implements BaseAuthorizationPolicy<TripPlan
     private final ItineraryRepository itineraryRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final AccessService accessService;
+    private final ItineraryCommentRepository commentRepository;
 
     @Override
     public boolean canCreate(Authentication authentication, TripPlanRequest request) {
@@ -114,8 +117,90 @@ public class TripAuthorizationPolicy implements BaseAuthorizationPolicy<TripPlan
         }
         UUID userId = SecurityUtils.extractUserId(authentication);
         TripPlan plan = planRepository.findByIdAndDeletedAtIsNull(planId).orElseThrow();
-        return plan.getCreatedByUserId().equals(userId) || (plan.getOwnerType() == LicenseTarget.GROUP
-                && groupMemberRepository.existsByGroupIdAndUserIdAndRole(plan.getOwnerId(), userId, ADMIN_ROLE));
+        return plan.getCreatedByUserId().equals(userId) || isGroupAdmin(plan, userId);
+    }
+
+    /**
+     * Check if the user may list what they haven't voted on yet, in their own plans or a group's.
+     *
+     * @param authentication the authentication object
+     * @param groupId the group, or null for their own plans
+     * @return true with the license of the plans asked about
+     */
+    public boolean canGetPendingVotes(Authentication authentication, UUID groupId) {
+        return isAuthenticated(authentication)
+                && accessService.hasAccess(SecurityUtils.extractUserId(authentication), groupId);
+    }
+
+    /**
+     * Check if the user may edit a comment: its author, while still a traveller of its plan.
+     *
+     * @param authentication the authentication object
+     * @param commentId the ID of the comment
+     * @return true for its author
+     */
+    public boolean canEditComment(Authentication authentication, UUID commentId) {
+        Optional<ItineraryComment> comment = liveComment(commentId);
+        return comment.isPresent() && isAuthenticated(authentication)
+                && SecurityUtils.extractUserId(authentication).equals(comment.get().getAuthorId())
+                && canUse(authentication, comment.get().getPlanId());
+    }
+
+    /**
+     * Check if the user may delete a comment: its author, an admin of its plan's group, or Admin and Support.
+     *
+     * @param authentication the authentication object
+     * @param commentId the ID of the comment
+     * @return true for them
+     */
+    public boolean canDeleteComment(Authentication authentication, UUID commentId) {
+        if (isAdminOrSupport(authentication)) {
+            return true;
+        }
+        if (canEditComment(authentication, commentId)) {
+            return true;
+        }
+        Optional<ItineraryComment> comment = liveComment(commentId);
+        if (comment.isEmpty() || !canUse(authentication, comment.get().getPlanId())) {
+            return false;
+        }
+        TripPlan plan = planRepository.findByIdAndDeletedAtIsNull(comment.get().getPlanId()).orElseThrow();
+        return isGroupAdmin(plan, SecurityUtils.extractUserId(authentication));
+    }
+
+    /**
+     * Check if the user may report a comment: a traveller of its plan.
+     *
+     * @param authentication the authentication object
+     * @param commentId the ID of the comment
+     * @return true for a traveller
+     */
+    public boolean canReportComment(Authentication authentication, UUID commentId) {
+        return liveComment(commentId).map(comment -> canUse(authentication, comment.getPlanId())).orElse(false);
+    }
+
+    /**
+     * Check if the user may remind a fellow traveller to enter their travel documents: an admin of the plan's group.
+     *
+     * @param authentication the authentication object
+     * @param planId the ID of the plan
+     * @return true for a group admin with the group's license
+     */
+    public boolean canRemindAboutVisas(Authentication authentication, UUID planId) {
+        if (!canUse(authentication, planId)) {
+            return false;
+        }
+        TripPlan plan = planRepository.findByIdAndDeletedAtIsNull(planId).orElseThrow();
+        return isGroupAdmin(plan, SecurityUtils.extractUserId(authentication));
+    }
+
+    private Optional<ItineraryComment> liveComment(UUID commentId) {
+        return commentId == null ? Optional.empty() : commentRepository.findByIdAndDeletedAtIsNull(commentId);
+    }
+
+    private boolean isGroupAdmin(TripPlan plan, UUID userId) {
+        return plan.getOwnerType() == LicenseTarget.GROUP
+                && groupMemberRepository.existsByGroupIdAndUserIdAndRole(plan.getOwnerId(), userId, ADMIN_ROLE);
     }
 
     private boolean isTraveller(TripPlan plan, UUID userId) {

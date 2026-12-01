@@ -22,10 +22,12 @@ The heart of the product: where to go and how. It holds the world's places, from
 - As a traveller, I get an AI itinerary for it, and I'm told by push, email and in the app when it's ready.
 - As a traveller, I have one day rewritten, or reorder, add and remove items myself.
 - As a traveller, I see my fellow travellers' changes to the trip live.
+- As a traveller, I vote items and destinations up or down, see how the others voted, and see what I haven't voted on yet.
+- As a traveller, I comment on an item and reply to comments, and my comments follow the place when the day is rewritten.
 
 **Visas**
 - As a traveller, I see for each country on my trip what my best passport needs, with steps, costs and official links.
-- As a group admin, I see every member's visa situation, and who hasn't entered their documents yet.
+- As a group admin, I see every member's visa situation, and who hasn't entered their documents yet, and remind them.
 
 **My lists**
 - As a traveller, I save favourites, mark places visited, and write one review per place.
@@ -33,7 +35,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 
 **Staff**
 - As an administrator, I import a country from Wikidata, then fix, move, merge, hide or feature places and manage the category tree.
-- As a support agent, I settle reports on content and reviews, and have content rewritten.
+- As a support agent, I settle reports on content, reviews and itinerary comments, and have content rewritten.
 - As an administrator, I reload the visa rules.
 
 ## Main flows
@@ -58,6 +60,9 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-10** A deleted user's documents, marks, reviews and questions are forgotten.
 - **DST-11** An itinerary's `version` goes up by one with every change after it is written (reorder, add, remove, a day rewritten), and `updatedAt` moves with it. Refused edits and failed rewrites change neither.
 - **DST-12** Every plan created, changed or deleted, and every change to an itinerary (an edit, a day rewrite asked for, written, failed or given up on), is published once saved, to the plan's travellers of that moment. A refused edit and an answer no longer waited for publish nothing.
+- **DST-13** A traveller has one vote, up or down, per item or destination of their trip; two first votes at once end as one. Votes change nothing in the trip. A vote follows its place when a day is rewritten, goes with a removed item, and goes with a deleted user.
+- **DST-14** Comments on items have 1 to 2,000 characters and replies go one level deep. Deleted comments keep their place in the thread without their text, and three open reports hide one until staff decide. A comment follows its place when a day is rewritten, waits on the day when its place leaves, and comes back when the place does. A deleted user's comments lose their text and author.
+- **DST-15** A group's admin can remind a member of the trip who hasn't entered their travel documents, once a day per member and trip, by email (verified users only) and push.
 
 ---
 
@@ -114,10 +119,23 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /api/v1/destinations/visa-rules/imports` | Admin, Support; answers `202` |
 | `GET /visa-rules/imports` | staff |
 | `PUT /itineraries/{id}/days/{n}/order [itemIds]`, `POST /itineraries/{id}/days/{n}/items`, `DELETE /itineraries/{id}/items/{itemId}` | its travellers |
+| `PUT /trip-plans/{id}/votes {targetType, targetId, value}` | its travellers; `targetType` is `ITINERARY_ITEM` or `PLAN_PLACE` (a place of the plan), `value` 1 or -1. Answers the target's votes |
+| `DELETE /trip-plans/{id}/votes?targetType=&targetId=` | its travellers, for their own vote; `204` even with no vote |
+| `GET /trip-plans/{id}/votes/summary` | its travellers, staff: `[{targetType, targetId, votes}]`, the most recently voted first |
+| `GET /me/votes/pending?groupId=` | the user, with the license of their own plans or the group's: `[{planId, planTitle, itineraryId, itemIds}]` for each upcoming trip |
+| `GET /itineraries/{id}/items/{itemId}/comments?cursor=&limit=` | its travellers, staff; oldest first |
+| `GET /itineraries/{id}/comments?dayNumber=&cursor=&limit=` | its travellers, staff; oldest first, comments on removed stops (`itemId` null) included |
+| `POST /itineraries/{id}/items/{itemId}/comments {body, parentId}` | its travellers; answers `201` |
+| `PATCH /itinerary-comments/{id} {body}` | its author, while a traveller |
+| `DELETE /itinerary-comments/{id}` | its author, an admin of the plan's group, Admin, Support |
+| `POST /itinerary-comments/{id}/report {reason}` | its plan's travellers other than the author; answers `201` |
+| `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
+| `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
+| `POST /trip-plans/{id}/visas/reminders {userId}` | an admin of the plan's group; answers `202`, or `429` within 24 hours of the last reminder |
 
 Search matches every name a place has, in any language, ignoring accents and forgiving typos (trigram plus full text). Words rank by match, a point ranks by distance, otherwise featured and most populous come first.
 
-Favourites and visited places, a place's reviews, a user's questions, and the content and review reports use **cursor pagination** (`cursor`, `limit`; the answer has `nextCursor` and `hasMore`): feeds that grow at their head, and report queues that shrink as staff work through them, would make page numbers repeat or skip items. A review cursor belongs to its sort; one from another sort is refused. Other lists keep `page` and `pageSize`.
+Favourites and visited places, a place's reviews, a user's questions, itinerary comments, and the content, review and comment reports use **cursor pagination** (`cursor`, `limit`; the answer has `nextCursor` and `hasMore`): feeds that grow at their head, and report queues that shrink as staff work through them, would make page numbers repeat or skip items. A review cursor belongs to its sort; one from another sort is refused. Other lists keep `page` and `pageSize`.
 
 ## Staff operations
 
@@ -231,7 +249,33 @@ Each place has three sections, each generated in each language on its own and sh
 | `DAY_REWRITTEN` | the answer is applied | none | the day | `dayNumber`, `version` |
 | `DAY_REWRITE_FAILED` | the answer failed, or none came in time | none | the day | `dayNumber` |
 
-The other types in `TripActivityType` (votes, comments, assistant proposals) are reserved for later features.
+| `VOTE_CHANGED` | a vote cast, changed or taken back | the voter | the item or place | `targetType`, `up`, `down` |
+| `COMMENT_CREATED` | a comment or reply written | the author | the comment | `itemId`, `dayNumber`, `planTitle`, `preview` (the first 140 characters) |
+| `COMMENT_UPDATED`, `COMMENT_DELETED` | a comment edited or deleted | who did it | the comment | `itemId`, `dayNumber` |
+
+api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs). The proposal types in `TripActivityType` are reserved for Huddle AI.
+
+## Votes and comments
+
+**Votes:** a traveller votes an item of any of the plan's itineraries, or one of the plan's destinations (`PLAN_PLACE`, by place ID), up (1) or down (-1).
+- **Once each:** voting again replaces the vote, and the same vote again changes nothing and publishes nothing. A partial unique index keeps one live vote per user and target, and a first vote is one `INSERT … ON CONFLICT`, so two at once end as one.
+- **Advisory:** votes never reorder or apply anything.
+- **In itineraries:** each item carries `votes {up, down, mine, voterIds}`, `voterIds` being up to 10 voters, the most recent first, and `commentCount`.
+- **Pending:** `/me/votes/pending` lists, for each plan not yet over (the user's own, or a group's with `groupId`), the items of its latest ready itinerary the user hasn't voted on.
+- **Proposals:** `PROPOSAL` votes are refused until Huddle AI's proposals exist.
+
+**Comments:** on an item, 1 to 2,000 characters; a reply's parent is a comment on the same item that is not a reply itself.
+- **Deleting:** keeps the row: the comment shows with `isDeleted` and no text, so replies keep their place. Only live comments count in `commentCount`.
+- **Reports:** as for reviews: one per traveller, not one's own; three open reports hide the comment (`app.destination.social.review-auto-hide-reports`). Travellers then see `isHidden` without the text; staff see the text and why, and keep or hide it, which settles every open report.
+
+**Following places:** when a day is rewritten or an item removed or added (`ItineraryItemSuccession`), in the same transaction:
+- each removed item hands its votes and comments to the new item on that day with the same place, the first one if several;
+- a removed item with no such successor loses its votes (the rows stay, deleted), and its comments stay on the day with `itemId` null, keeping `dayNumber` and `placeId`;
+- an item added to a day takes back the comments waiting there for its place.
+
+**Deleted users:** their votes are deleted, and their comments emptied and marked deleted, with no author.
+
+**Reminders:** a group's admin reminds a member of the plan's group who has no nationality on record. Not themselves, not someone outside the group, and not twice for the same trip within 24 hours (`429`). It publishes `TravelDocumentsReminderRequestedEvent` for api-user's email and a push from here, with `type` `TRAVEL_DOCUMENTS_REMINDER`.
 
 ## Visas
 
@@ -293,13 +337,14 @@ The other types in `TripActivityType` (votes, comments, assistant proposals) are
 | publishes | `AiTextRequestedEvent` | `ai.text.requested.queue`, once its transaction commits |
 | consumes | `AiTextCompletedEvent` | `ai.text.completed.destination.queue`; tasks `itinerary*` go to itineraries, `visa-guidance` to visas, `place-question` to questions, the rest to content |
 | consumes | `UserTravelDocumentsUpdatedEvent` | `user.travel.documents.updated.queue` |
-| consumes | `UserDeletedEvent` | `user.deleted.destination.queue`, bound to the fanout exchange; forgets the user's documents, marks, reviews and questions |
+| consumes | `UserDeletedEvent` | `user.deleted.destination.queue`, bound to the fanout exchange; forgets the user's documents, marks, reviews, questions and votes, and empties their comments |
 | publishes | `AiEmbeddingRequestedEvent` | `ai.embedding.requested.queue`, once its transaction commits |
 | consumes | `AiEmbeddingCompletedEvent` | `ai.embedding.completed.destination.queue` |
 | publishes | `ItineraryFinishedEvent` | `destination.itinerary.finished.exchange` (api-chat, api-user), once its transaction commits |
 | publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat), once their transaction commits |
 | publishes | `TripActivityEvent` | `destination.trip.activity.exchange` (api-chat), once its transaction commits |
-| publishes | `SendPushRequest` | `notification.push.queue`, to whoever asked for the itinerary |
+| publishes | `TravelDocumentsReminderRequestedEvent` | `destination.travel-documents.reminder.requested.queue` (api-user), once its transaction commits |
+| publishes | `SendPushRequest` | `notification.push.queue`, to whoever asked for the itinerary, and to a traveller reminded to enter their documents |
 
 An end that arrives before its activation is kept, so the activation can't reopen access.
 
@@ -322,7 +367,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 | `app.destination.trips.plan-url` | `DESTINATION_PLAN_URL` | `http://localhost:3000/trips/{planId}` | the plan's page, linked from push and email |
 | `app.destination.visas.dataset-url` | `DESTINATION_VISA_DATASET_URL` | the passport-index tidy ISO2 CSV | where the visa rules are downloaded from |
 | `app.destination.visas.*` | | see `application.yml` | full-import threshold, guidance freshness, retry and timeouts |
-| `app.destination.social.*` | | see `application.yml` | reports that hide a review, question length and timeout |
+| `app.destination.social.*` | | see `application.yml` | reports that hide a review or an itinerary comment, question length and timeout |
 | `app.destination.search.embedding-model` | `DESTINATION_EMBEDDING_MODEL` | empty | the embedding model; empty for the worker's own |
 | `app.destination.search.*` | | see `application.yml` | dimensions, batch size, timeouts, the most results |
 | `app.destination.trips.*` | | see `application.yml` | trip length, places per plan, candidates per destination, timeout |
@@ -336,13 +381,14 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
 - `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12).
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
+- `VotesCommentsAndRemindersIT`: votes cast, changed and taken back, their targets, racing first votes, following places and pending votes (DST-13); threads, paging, edits, deletes, reports and staff settling them, comments following, waiting for and coming back with their places, and deleted users (DST-14); reminders, their once-a-day limit and who may send or get them (DST-15).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 
 Each integration test empties the `destination_*` tables afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs and MapStruct's generated code.
 
 ## Schema
 
-Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
+Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`, and [V3](../src/main/resources/db/migration/V3__create_votes_comments_and_reminders.sql) the votes (with their partial unique index), the itinerary comments and their reports, and the visa reminders. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
 
 ### Constraints added later
 

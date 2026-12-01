@@ -25,7 +25,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 - api-platform publishes `Currency*` events.
 - `common` has `BaseStorageConfig`, which chat and destination use for buckets.
 - api-chat's `ItineraryEventListener` is the model for every "event → user topic" listener.
-- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phase 1 took FR-29 to FR-31 (root README), USR-9, USR-10 and DST-11, so later phases continue from FR-32.
+- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 3 took FR-29 to FR-35, USR-9 and USR-10, DST-11 to DST-15 and CHT-9 to CHT-11, so later phases continue from FR-36 and DST-16.
 
 ## Phase 0: product decisions (decided)
 
@@ -135,6 +135,13 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 
 Votes and comments are two pull requests on the same base: they share the "follow the place across a rewrite" helper.
 
+> **Built**, with the visa reminder. Changes from what follows:
+> - Comment reports have their own staff endpoints, `GET /itinerary-comment-reports` and `POST /itinerary-comment-reports/{id}/resolve`, rather than a `targetType` filter on the review reports.
+> - A rewrite that moves votes publishes no `VOTE_CHANGED` per item: `DAY_REWRITTEN` already tells clients to refetch.
+> - `PROPOSAL` votes are refused until Phase 5.
+> - The reminder's push comes from api-destination, as the itinerary push does; api-user only sends the email.
+> - The policy has `canEditComment`, `canDeleteComment`, `canReportComment`, `canRemindAboutVisas` and `canGetPendingVotes`; voting and reading reuse `canUse`, `canGetById`, `canUseItinerary` and `canReadItinerary`.
+
 ### 3a. Shared groundwork
 
 - **`ItineraryItemSuccession`:** when a day's items are replaced (day rewrite now, proposal apply in Phase 5) or an item is removed, it returns the map `oldItemId → newItemId`, matching by `placeId` on the same day.
@@ -230,7 +237,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-38, USR-11: types and sizes, EXIF stripped, owner-only paths, staff moderation.
+- FR-39, USR-11: types and sizes, EXIF stripped, owner-only paths, staff moderation.
 
 **Tests:**
 
@@ -298,9 +305,9 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-35.
+- FR-36.
 - CHT-12: group chats only, one pending per conversation, the rate limit, context limited to recent group messages, the timeout.
-- DST-15: the license and budget checks, only known places, no itinerary quota, stale proposals refused, expiry.
+- DST-16: the license and budget checks, only known places, no itinerary quota, stale proposals refused, expiry.
 
 **Tests:**
 
@@ -327,7 +334,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-37.
+- FR-38.
 - CHT-13: own feed only, idempotent, collapsing, retention, deleted users.
 
 **Tests:** an IT per source event; redelivery; the collapsing window; paging; deleted users.
@@ -386,7 +393,7 @@ Follow "Adding a service" in the root README:
 
 **Requirements:**
 
-- FR-36.
+- FR-37.
 - EXP-1: exact splits.
 - EXP-2: per-currency balances, no conversion.
 - EXP-3: who may write.
@@ -398,13 +405,13 @@ Follow "Adding a service" in the root README:
 
 ## The visa reminder (from the small gaps)
 
-Do it with Phase 3, since it is a small api-destination change:
+Built with Phase 3, since it is a small api-destination change:
 
 - `POST /api/v1/destinations/trip-plans/{id}/visas/reminders {userId}`, for group admins, once per traveller per 24 h.
 - It publishes `TravelDocumentsReminderRequestedEvent`.
 - api-user sends a `TRAVEL_DOCUMENTS_REMINDER` email to verified users only, plus a push.
 
-**Requirements:** DST-16.
+**Requirements:** FR-35, DST-15.
 
 ## Every phase finishes the same way
 

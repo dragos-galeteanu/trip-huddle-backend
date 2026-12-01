@@ -3,6 +3,8 @@ package com.triphuddle.api.destination.trip;
 import com.triphuddle.amqp.RabbitMQMessageProducer;
 import com.triphuddle.amqp.destination.ItineraryFinishedContract;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
+import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedContract;
+import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedEvent;
 import com.triphuddle.amqp.destination.TripActivityContract;
 import com.triphuddle.amqp.destination.TripActivityEvent;
 import com.triphuddle.amqp.destination.TripActivityType;
@@ -96,10 +98,42 @@ public class TripNotifier {
      */
     public void activity(Itinerary itinerary, UUID actorUserId, TripActivityType type, UUID targetId,
                          Map<String, String> params) {
-        TripPlan plan = itinerary.getPlan();
-        messageProducer.publishAfterCommit(new TripActivityEvent(UUID.randomUUID(), plan.getId(), itinerary.getId(),
+        activity(itinerary.getPlan(), itinerary.getId(), actorUserId, type, targetId, params);
+    }
+
+    /**
+     * Tell the travellers something changed in their trip.
+     *
+     * @param plan the plan
+     * @param itineraryId the itinerary it concerns, or null
+     * @param actorUserId who did it, or null
+     * @param type what happened
+     * @param targetId what it happened to, or null
+     * @param params details for the client, by name
+     */
+    public void activity(TripPlan plan, UUID itineraryId, UUID actorUserId, TripActivityType type, UUID targetId,
+                         Map<String, String> params) {
+        messageProducer.publishAfterCommit(new TripActivityEvent(UUID.randomUUID(), plan.getId(), itineraryId,
                         groupIdOf(plan), actorUserId, travellersOf(plan), type, targetId, Map.copyOf(params), now()),
                 TripActivityContract.TRIP_ACTIVITY_EXCHANGE_NAME, "");
+    }
+
+    /**
+     * Ask api-user to email a traveller to enter their travel documents, and push them the same.
+     *
+     * @param plan the plan
+     * @param userId the traveller
+     * @param requestedByUserId the group admin asking
+     */
+    public void travelDocumentsReminder(TripPlan plan, UUID userId, UUID requestedByUserId) {
+        String planUrl = properties.planUrl().replace("{planId}", plan.getId().toString());
+        messageProducer.publishAfterCommit(new TravelDocumentsReminderRequestedEvent(plan.getId(), plan.getTitle(),
+                        userId, requestedByUserId, plan.getStartDate(), planUrl), "",
+                TravelDocumentsReminderRequestedContract.TRAVEL_DOCUMENTS_REMINDER_REQUESTED_QUEUE_NAME);
+        messageProducer.publishAfterCommit(new SendPushRequest(List.of(userId), "Add your travel documents",
+                        plan.getTitle() + ": your group needs them to check visas",
+                        Map.of("type", "TRAVEL_DOCUMENTS_REMINDER", "planId", plan.getId().toString())),
+                "", NotificationPushContract.PUSH_QUEUE_NAME);
     }
 
     /**

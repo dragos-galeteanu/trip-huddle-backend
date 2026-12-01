@@ -1,6 +1,7 @@
 package com.triphuddle.api.chat.service;
 
 import com.triphuddle.amqp.RabbitMQMessageProducer;
+import com.triphuddle.amqp.destination.TripActivityEvent;
 import com.triphuddle.amqp.notification.NotificationPushContract;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.api.chat.entity.ChatMessage;
@@ -8,20 +9,25 @@ import com.triphuddle.api.chat.entity.Conversation;
 import com.triphuddle.api.chat.entity.ConversationParticipant;
 import com.triphuddle.api.chat.entity.ConversationType;
 import com.triphuddle.api.chat.entity.UserBlock;
+import com.triphuddle.api.chat.repository.ConversationParticipantRepository;
+import com.triphuddle.api.chat.repository.ConversationRepository;
 import com.triphuddle.api.chat.repository.UserBlockRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Asks the notification service to push a new message to the participants who should hear about it.
+ * Asks the notification service to push a new message, or a new comment on a group's trip, to those who should
+ * hear about it.
  */
 @Slf4j
 @Service
@@ -31,6 +37,8 @@ public class PushNotificationService {
     private final UserBlockRepository userBlockRepository;
     private final ChatUserService chatUserService;
     private final RabbitMQMessageProducer messageProducer;
+    private final ConversationRepository conversationRepository;
+    private final ConversationParticipantRepository participantRepository;
 
     /**
      * Push a new message to every active participant but the sender, skipping those who muted or block them.
@@ -80,5 +88,61 @@ public class PushNotificationService {
 
         messageProducer.publishAfterCommit(request, "", NotificationPushContract.PUSH_QUEUE_NAME);
         log.info("Push requested for chat message [messageId={}, recipients={}]", message.getId(), recipients.size());
+    }
+
+    /**
+     * Push a new comment on a group's trip to its travellers in the group's chat, but the author, skipping those
+     * who muted the chat or block the author. A user's own trip has nobody else to tell.
+     *
+     * @param event the comment's activity
+     */
+    public void notifyTripComment(TripActivityEvent event) {
+        if (event.groupId() == null || event.actorUserId() == null) {
+            return;
+        }
+        Optional<Conversation> conversation = conversationRepository.findByGroupId(event.groupId());
+        if (conversation.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        Set<UUID> travellers = Set.copyOf(event.travellerUserIds());
+        List<UUID> candidates = participantRepository.findByConversationIdAndLeftAtIsNull(conversation.get().getId())
+                .stream()
+                .filter(participant -> travellers.contains(participant.getUserId()))
+                .filter(participant -> !participant.getUserId().equals(event.actorUserId()))
+                .filter(participant -> !participant.isMutedAt(now))
+                .map(ConversationParticipant::getUserId)
+                .toList();
+        if (candidates.isEmpty()) {
+            return;
+        }
+        Set<UUID> blockers = userBlockRepository
+                .findByBlockedIdAndBlockerIdInAndDeletedAtIsNull(event.actorUserId(), candidates).stream()
+                .map(UserBlock::getBlockerId)
+                .collect(Collectors.toSet());
+        Set<UUID> inactive = chatUserService.findInactive(candidates);
+        List<UUID> recipients = candidates.stream()
+                .filter(userId -> !blockers.contains(userId) && !inactive.contains(userId))
+                .toList();
+        if (recipients.isEmpty()) {
+            return;
+        }
+
+        Map<String, String> params = event.params();
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "TRIP_COMMENT");
+        data.put("planId", event.planId().toString());
+        data.put("commentId", String.valueOf(event.targetId()));
+        if (event.itineraryId() != null) {
+            data.put("itineraryId", event.itineraryId().toString());
+        }
+        if (params.containsKey("itemId")) {
+            data.put("itemId", params.get("itemId"));
+        }
+        String title = params.getOrDefault("planTitle", "New comment on your trip");
+        messageProducer.publishAfterCommit(new SendPushRequest(recipients, title,
+                params.getOrDefault("preview", "New comment"), data), "", NotificationPushContract.PUSH_QUEUE_NAME);
+        log.info("Push requested for trip comment [commentId={}, recipients={}]", event.targetId(),
+                recipients.size());
     }
 }

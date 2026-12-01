@@ -1,6 +1,8 @@
 package com.triphuddle.api.destination.messaging;
 
 import com.triphuddle.api.destination.social.ReviewService;
+import com.triphuddle.api.destination.trip.ItineraryCommentService;
+import com.triphuddle.api.destination.trip.VoteService;
 import com.triphuddle.api.destination.social.QuestionService;
 import com.triphuddle.api.destination.social.PlaceMarkService;
 import com.triphuddle.amqp.user.UserDeletedContract;
@@ -26,6 +28,8 @@ public class UserEventListener {
     private final PlaceMarkService markService;
     private final ReviewService reviewService;
     private final QuestionService questionService;
+    private final VoteService voteService;
+    private final ItineraryCommentService commentService;
 
     /**
      * Copy a user's latest documents.
@@ -40,7 +44,8 @@ public class UserEventListener {
     }
 
     /**
-     * Forget a deleted user's documents, favourites, visited places, reviews and questions.
+     * Forget a deleted user's documents, favourites, visited places, reviews, questions and votes, and empty their
+     * comments on itineraries.
      *
      * @param event the deleted user
      */
@@ -52,5 +57,7 @@ public class UserEventListener {
         markService.deleteForUser(event.userId());
         reviewService.deleteForUser(event.userId());
         questionService.deleteForUser(event.userId());
+        voteService.deleteForUser(event.userId());
+        commentService.forgetAuthor(event.userId());
     }
 }

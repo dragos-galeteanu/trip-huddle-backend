@@ -14,6 +14,8 @@ public class DestinationQueues {
             TripPlanDeletedContract.TRIP_PLAN_DELETED_CHAT_QUEUE_NAME,
             TripPlanDeletedContract.TRIP_PLAN_DELETED_CHAT_DLQ_NAME,
             TripActivityContract.TRIP_ACTIVITY_CHAT_QUEUE_NAME,
-            TripActivityContract.TRIP_ACTIVITY_CHAT_DLQ_NAME
+            TripActivityContract.TRIP_ACTIVITY_CHAT_DLQ_NAME,
+            TravelDocumentsReminderRequestedContract.TRAVEL_DOCUMENTS_REMINDER_REQUESTED_QUEUE_NAME,
+            TravelDocumentsReminderRequestedContract.TRAVEL_DOCUMENTS_REMINDER_REQUESTED_DLQ_NAME
     );
 }

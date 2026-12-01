@@ -16,6 +16,7 @@ import com.triphuddle.api.destination.dto.ItineraryDayResponse;
 import com.triphuddle.api.destination.dto.ItineraryItemRequest;
 import com.triphuddle.api.destination.dto.ItineraryItemResponse;
 import com.triphuddle.api.destination.dto.ItineraryResponse;
+import com.triphuddle.api.destination.dto.VotesResponse;
 import com.triphuddle.api.destination.entity.Itinerary;
 import com.triphuddle.api.destination.entity.ItineraryDay;
 import com.triphuddle.api.destination.entity.ItineraryItem;
@@ -77,6 +78,9 @@ public class ItineraryService {
     private final AiUsageRepository usageRepository;
     private final RabbitMQMessageProducer messageProducer;
     private final TripNotifier notifier;
+    private final VoteService voteService;
+    private final ItineraryCommentService commentService;
+    private final ItineraryItemSuccession succession;
     private final TripProperties properties;
     private final ContentProperties contentProperties;
     private final ObjectMapper objectMapper;
@@ -86,8 +90,9 @@ public class ItineraryService {
                             PlaceRepository placeRepository, PlaceSearchRepository placeSearchRepository,
                             PlaceMapper placeMapper, AccessService accessService, QuotaRepository quotaRepository,
                             AiUsageRepository usageRepository, RabbitMQMessageProducer messageProducer,
-                            TripNotifier notifier, TripProperties properties, ContentProperties contentProperties,
-                            ObjectMapper objectMapper, Clock clock) {
+                            TripNotifier notifier, VoteService voteService, ItineraryCommentService commentService,
+                            ItineraryItemSuccession succession, TripProperties properties,
+                            ContentProperties contentProperties, ObjectMapper objectMapper, Clock clock) {
         this.itineraryRepository = itineraryRepository;
         this.planService = planService;
         this.placeRepository = placeRepository;
@@ -98,6 +103,9 @@ public class ItineraryService {
         this.usageRepository = usageRepository;
         this.messageProducer = messageProducer;
         this.notifier = notifier;
+        this.voteService = voteService;
+        this.commentService = commentService;
+        this.succession = succession;
         this.properties = properties;
         this.contentProperties = contentProperties;
         // Unknown fields in an answer are dropped rather than failing it; the schema already pins the shape.
@@ -143,7 +151,7 @@ public class ItineraryService {
                 "itinerary", ItinerarySchemas.ITINERARY);
         log.info("Itinerary requested [id={}, planId={}, userId={}, candidates={}]", saved.getId(), planId, userId,
                 candidates.size());
-        return toResponse(saved);
+        return toResponse(saved, userId);
     }
 
     /**
@@ -173,7 +181,7 @@ public class ItineraryService {
         notifier.activity(itinerary, userId, TripActivityType.DAY_REWRITE_STARTED, day.getId(),
                 Map.of("dayNumber", String.valueOf(dayNumber)));
         log.info("Itinerary day requested [itineraryId={}, day={}, userId={}]", itineraryId, dayNumber, userId);
-        return toResponse(itinerary);
+        return toResponse(itinerary, userId);
     }
 
     /**
@@ -303,8 +311,9 @@ public class ItineraryService {
         item.setDurationMinutes(request.getDurationMinutes());
         item.setTips(blankToNull(request.getTips()));
         day.getItems().add(item);
-        // Flushed first, so the new item has its ID for the event.
+        // Flushed first, so the new item has its ID for the event, and comments left on the day can come back to it.
         itineraryRepository.flush();
+        succession.apply(day.getItinerary(), dayNumber, List.of(), List.of(item));
         return changed(day.getItinerary(), userId, dayNumber, item.getId());
     }
 
@@ -319,7 +328,10 @@ public class ItineraryService {
     public ItineraryResponse removeItem(UUID itineraryId, UUID itemId, UUID userId) {
         Itinerary itinerary = lockReady(itineraryId);
         for (ItineraryDay day : itinerary.getDays()) {
+            List<ItineraryItemSuccession.Removed> removed = day.getItems().stream()
+                    .filter(item -> item.getId().equals(itemId)).map(ItineraryItemSuccession.Removed::of).toList();
             if (day.getItems().removeIf(item -> item.getId().equals(itemId))) {
+                succession.apply(itinerary, day.getDayNumber(), removed, List.of());
                 for (int position = 0; position < day.getItems().size(); position++) {
                     day.getItems().get(position).setPosition(position);
                 }
@@ -333,23 +345,26 @@ public class ItineraryService {
      * Get an itinerary.
      *
      * @param itineraryId the ID of the itinerary
+     * @param viewerId the caller, for their own votes
      * @return the itinerary
      */
     @Transactional(readOnly = true)
-    public ItineraryResponse get(UUID itineraryId) {
+    public ItineraryResponse get(UUID itineraryId, UUID viewerId) {
         return toResponse(itineraryRepository.findByIdAndDeletedAtIsNull(itineraryId)
-                .orElseThrow(() -> notFound(itineraryId)));
+                .orElseThrow(() -> notFound(itineraryId)), viewerId);
     }
 
     /**
      * Get a plan's itineraries, the newest first.
      *
      * @param planId the ID of the plan
+     * @param viewerId the caller, for their own votes
      * @return the itineraries
      */
     @Transactional(readOnly = true)
-    public List<ItineraryResponse> getForPlan(UUID planId) {
-        return itineraryRepository.findForPlan(planId).stream().map(this::toResponse).toList();
+    public List<ItineraryResponse> getForPlan(UUID planId, UUID viewerId) {
+        return itineraryRepository.findForPlan(planId).stream().map(itinerary -> toResponse(itinerary, viewerId))
+                .toList();
     }
 
     private void applyDay(Itinerary itinerary, AiTextCompletedEvent reply) {
@@ -366,8 +381,13 @@ public class ItineraryService {
                     Map.of("dayNumber", String.valueOf(day.getDayNumber())));
             return;
         }
+        List<ItineraryItemSuccession.Removed> removed = day.getItems().stream()
+                .map(ItineraryItemSuccession.Removed::of).toList();
         day.getItems().clear();
         fillDay(day, answer, knownPlaceIds(answer.items()));
+        // Flushed first, so the new items have their IDs for votes and comments to move to.
+        itineraryRepository.flush();
+        succession.apply(itinerary, day.getDayNumber(), removed, day.getItems());
         itinerary.setVersion(itinerary.getVersion() + 1);
         notifier.activity(itinerary, null, TripActivityType.DAY_REWRITTEN, day.getId(), Map.of(
                 "dayNumber", String.valueOf(day.getDayNumber()), "version", String.valueOf(itinerary.getVersion())));
@@ -499,14 +519,18 @@ public class ItineraryService {
         itineraryRepository.saveAndFlush(itinerary);
         notifier.activity(itinerary, userId, TripActivityType.ITINERARY_EDITED, itemId, Map.of(
                 "dayNumber", String.valueOf(dayNumber), "version", String.valueOf(itinerary.getVersion())));
-        return toResponse(itinerary);
+        return toResponse(itinerary, userId);
     }
 
-    ItineraryResponse toResponse(Itinerary itinerary) {
+    ItineraryResponse toResponse(Itinerary itinerary, UUID viewerId) {
         Set<UUID> placeIds = itinerary.getDays().stream().flatMap(day -> day.getItems().stream())
                 .map(ItineraryItem::getPlaceId).filter(id -> id != null).collect(Collectors.toSet());
         Map<UUID, Place> places = placeIds.isEmpty() ? Map.of() : placeRepository.findAllById(placeIds).stream()
                 .collect(Collectors.toMap(Place::getId, Function.identity()));
+        List<UUID> itemIds = itinerary.getDays().stream().flatMap(day -> day.getItems().stream())
+                .map(ItineraryItem::getId).filter(id -> id != null).toList();
+        Map<UUID, VotesResponse> votes = voteService.forItems(itemIds, viewerId);
+        Map<UUID, Long> commentCounts = commentService.countsFor(itemIds);
         List<ItineraryDayResponse> days = new ArrayList<>();
         for (ItineraryDay day : itinerary.getDays()) {
             days.add(new ItineraryDayResponse(day.getId(), day.getDayNumber(), day.getDate(), day.getTitle(),
@@ -515,7 +539,8 @@ public class ItineraryService {
                             item.getTitle(), item.getDescription(), item.getPlaceId() == null
                             || !places.containsKey(item.getPlaceId()) ? null
                             : placeMapper.toRef(places.get(item.getPlaceId())), item.getDurationMinutes(),
-                            item.getTips()))
+                            item.getTips(), votes.getOrDefault(item.getId(), VotesResponse.NONE),
+                            commentCounts.getOrDefault(item.getId(), 0L)))
                     .toList()));
         }
         return new ItineraryResponse(itinerary.getId(), itinerary.getPlan().getId(), itinerary.getStatus(),

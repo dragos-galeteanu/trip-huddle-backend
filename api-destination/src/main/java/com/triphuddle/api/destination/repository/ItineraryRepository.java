@@ -1,6 +1,7 @@
 package com.triphuddle.api.destination.repository;
 
 import com.triphuddle.api.destination.entity.Itinerary;
+import com.triphuddle.api.destination.entity.ItineraryItem;
 import com.triphuddle.common.repository.BaseJpaRepository;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
@@ -98,4 +99,28 @@ public interface ItineraryRepository extends BaseJpaRepository<Itinerary, UUID> 
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("select i from Itinerary i where i.pendingJobId is not null and i.requestedAt < :requestedBefore")
     List<Itinerary> lockOverdue(@Param("requestedBefore") Instant requestedBefore, Pageable pageable);
+
+    /**
+     * Find an item of a plan's live itineraries.
+     *
+     * @param itemId the ID of the item
+     * @param planId the ID of the plan
+     * @return the item, with its day and itinerary
+     */
+    @Query("""
+            select i from ItineraryItem i join fetch i.day d join fetch d.itinerary it
+            where i.id = :itemId and it.plan.id = :planId and it.deletedAt is null""")
+    Optional<ItineraryItem> findItemOfPlan(@Param("itemId") UUID itemId, @Param("planId") UUID planId);
+
+    /**
+     * Find an item of an itinerary.
+     *
+     * @param itemId the ID of the item
+     * @param itineraryId the ID of the itinerary
+     * @return the item, with its day
+     */
+    @Query("""
+            select i from ItineraryItem i join fetch i.day d
+            where i.id = :itemId and d.itinerary.id = :itineraryId and d.itinerary.deletedAt is null""")
+    Optional<ItineraryItem> findItemOfItinerary(@Param("itemId") UUID itemId, @Param("itineraryId") UUID itineraryId);
 }

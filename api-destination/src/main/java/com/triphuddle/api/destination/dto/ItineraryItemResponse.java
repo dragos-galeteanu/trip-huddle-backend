@@ -15,6 +15,8 @@ import java.util.UUID;
  * @param place the place it is about, or null
  * @param durationMinutes roughly how long, or null
  * @param tips tips, or null
+ * @param votes the travellers' votes on it
+ * @param commentCount how many comments it has, deleted ones left out
  */
 public record ItineraryItemResponse(
         UUID id,
@@ -24,6 +26,8 @@ public record ItineraryItemResponse(
         String description,
         PlaceRef place,
         Integer durationMinutes,
-        String tips
+        String tips,
+        VotesResponse votes,
+        long commentCount
 ) {
 }

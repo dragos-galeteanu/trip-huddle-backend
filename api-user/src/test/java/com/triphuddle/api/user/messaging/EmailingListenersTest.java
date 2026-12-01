@@ -5,6 +5,7 @@ import com.triphuddle.amqp.chat.SupportTicketCreatedEvent;
 import com.triphuddle.amqp.chat.SupportTicketRepliedEvent;
 import com.triphuddle.amqp.chat.SupportTicketStatusChangedEvent;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
+import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedEvent;
 import com.triphuddle.amqp.group.GroupInvitationAcceptedEvent;
 import com.triphuddle.amqp.license.LicenseSubscriptionActivatedEvent;
 import com.triphuddle.amqp.license.LicenseSubscriptionCanceledEvent;
@@ -40,7 +41,8 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 /**
- * USR-8: emails go only to verified, active users; and USR-3's matching of invitations to verified users.
+ * USR-8: emails go only to verified, active users (travel documents reminders included); and USR-3's matching of
+ * invitations to verified users.
  */
 class EmailingListenersTest {
 
@@ -117,6 +119,45 @@ class EmailingListenersTest {
             listener.onFinished(finished("READY", null));
             listener.onFinished(finished("READY", unverified.getId()));
             listener.onFinished(finished("READY", UUID.randomUUID()));
+
+            then(producer).shouldHaveNoInteractions();
+        }
+    }
+
+    @Nested
+    class TravelDocumentsReminders {
+
+        private final TravelDocumentsReminderListener listener = new TravelDocumentsReminderListener(users, producer);
+
+        TravelDocumentsReminders() {
+            ReflectionTestUtils.setField(listener, "frontendUrl", "https://app.example");
+        }
+
+        private TravelDocumentsReminderRequestedEvent reminder(UUID userId) {
+            return new TravelDocumentsReminderRequestedEvent(UUID.randomUUID(), "Lisbon", userId, UUID.randomUUID(),
+                    LocalDate.of(2027, 5, 3), "https://app.example/trips/1");
+        }
+
+        @Test
+        void emailsAVerifiedTravellerALinkToTheirDocuments() {
+            givenActive(verified);
+
+            listener.onReminderRequested(reminder(verified.getId()));
+
+            SendEmailRequest email = sentEmail();
+            assertThat(email.type()).isEqualTo(NotificationEmailType.TRAVEL_DOCUMENTS_REMINDER);
+            assertThat(email.recipientEmail()).isEqualTo(verified.getEmail());
+            assertThat(email.templateData()).containsEntry("startDate", "3 May 2027")
+                    .containsEntry("documentsUrl", "https://app.example/account/travel-documents")
+                    .containsEntry("planUrl", "https://app.example/trips/1").containsEntry("planTitle", "Lisbon");
+        }
+
+        @Test
+        void sendsNothingToAnUnverifiedOrUnknownTraveller() {
+            givenActive(unverified);
+
+            listener.onReminderRequested(reminder(unverified.getId()));
+            listener.onReminderRequested(reminder(UUID.randomUUID()));
 
             then(producer).shouldHaveNoInteractions();
         }

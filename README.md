@@ -22,10 +22,10 @@ This repository is the backend: a set of small services behind one API gateway, 
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
-| **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand, and every change reaches the travellers live, with who is viewing the trip |
-| **Visas** | For each traveller and destination: the entry requirement for their best passport, and an AI explanation with official links |
+| **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand, and every change reaches the travellers live, with who is viewing the trip. Travellers vote on items and destinations and comment on items |
+| **Visas** | For each traveller and destination: the entry requirement for their best passport, and an AI explanation with official links. Group admins remind members who haven't entered their documents |
 | **Personal lists** | Favourites, visited places, and reviews with reporting and moderation |
-| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments and finished itineraries |
+| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments, finished itineraries, trip comments and travel documents reminders |
 
 ## Technical stack
 
@@ -91,10 +91,11 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
+- As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
-- As a group admin, I see every member's visa situation for the trip, and who still has to enter their documents.
+- As a group admin, I see every member's visa situation for the trip, and who still has to enter their documents, and I remind them.
 
 **My lists and reviews**
 - As a traveller, I save favourites and mark places as visited.
@@ -257,15 +258,18 @@ These describe what the current code does.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-32 Travellers see changes to their trip live (plans, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored.
+- FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
+- FR-34 Travellers comment on items and reply one level deep. Comments follow their place, can be reported (three reports hide one until staff decide), and new ones are pushed to the group unless they muted its chat.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
+- FR-35 A group's admin reminds a member who hasn't entered their travel documents, once a day per member and trip, by email and push.
 
 **Personal lists and reviews**
 - FR-26 Users keep private favourites and visited places.
 - FR-27 Users write one review per place (rating 1 to 5). Three open reports hide a review until staff decide. Summaries show the count, the average and the spread.
 
 **Notifications**
-- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries) and pushes (new messages, finished itineraries).
+- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents reminders) and pushes (new messages, finished itineraries, trip comments, travel documents reminders).
 
 ### Non-functional
 
@@ -434,7 +438,7 @@ flowchart LR
     D -- "AiTextRequested, AiEmbeddingRequested" --> O[openai]
     O -- "AiTextCompleted, AiEmbeddingCompleted" --> D
     D -- "ItineraryFinished, TripPlanChanged, TripPlanDeleted, TripActivity" --> CH
-    D -- "ItineraryFinished" --> U
+    D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
     D -- "SendPushRequest" --> N
     U -- "UserDevice*" --> N
 ```
@@ -451,7 +455,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
-| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, visas, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
 | `notification` | none | device tokens |
 
 Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.

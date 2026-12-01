@@ -2,12 +2,14 @@ package com.triphuddle.api.chat.messaging;
 
 import com.triphuddle.amqp.destination.TripActivityContract;
 import com.triphuddle.amqp.destination.TripActivityEvent;
+import com.triphuddle.amqp.destination.TripActivityType;
 import com.triphuddle.amqp.destination.TripPlanChangedContract;
 import com.triphuddle.amqp.destination.TripPlanChangedEvent;
 import com.triphuddle.amqp.destination.TripPlanDeletedContract;
 import com.triphuddle.amqp.destination.TripPlanDeletedEvent;
 import com.triphuddle.api.chat.dto.ChatEventType;
 import com.triphuddle.api.chat.service.ChatEventPublisher;
+import com.triphuddle.api.chat.service.PushNotificationService;
 import com.triphuddle.api.chat.service.TripPlanCopyService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +27,7 @@ public class TripEventListener {
 
     private final TripPlanCopyService planCopyService;
     private final ChatEventPublisher eventPublisher;
+    private final PushNotificationService pushService;
 
     /**
      * Record a plan that was created or changed.
@@ -62,5 +65,9 @@ public class TripEventListener {
         // Not in a transaction, so the publisher sends at once. A repeated delivery is sent again, with the same
         // eventId, for clients to drop.
         eventPublisher.publish(event.travellerUserIds(), ChatEventType.TRIP_UPDATED, null, event);
+        if (event.type() == TripActivityType.COMMENT_CREATED) {
+            // Pushed from here, so muting the group's chat silences its trip's comments too.
+            pushService.notifyTripComment(event);
+        }
     }
 }
