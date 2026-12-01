@@ -134,7 +134,8 @@ public class ItineraryService {
         requireUserShare(userId);
         String key = properties.itineraryQuotaEntitlement();
         int limit = accessService.quotaOf(plan.getOwnerType(), plan.getOwnerId(), key);
-        if (!quotaRepository.tryTake(plan.getOwnerType(), plan.getOwnerId(), key, QuotaPeriod.of(clock.instant()), limit)) {
+        if (!quotaRepository.tryTake(plan.getOwnerType(), plan.getOwnerId(), key, QuotaPeriod.of(clock.instant()),
+                limit)) {
             throw limit == 0
                     ? new BusinessRuleException(TripErrorCodes.NO_LICENSE,
                             "Your license doesn't include AI itineraries")
@@ -150,6 +151,8 @@ public class ItineraryService {
         itinerary.setPendingJobId(UUID.randomUUID());
         itinerary.setRequestedAt(clock.instant());
         Itinerary saved = itineraryRepository.saveAndFlush(itinerary);
+        notifier.activity(saved, userId, TripActivityType.ITINERARY_STARTED, saved.getId(),
+                TripNotifier.titled(plan, null, Map.of()));
 
         List<Place> destinations = destinationsOf(plan);
         Collection<Place> candidates = candidatesFor(destinations, plan);
@@ -290,7 +293,7 @@ public class ItineraryService {
             byId.get(itemIds.get(position)).setPosition(position);
         }
         day.getItems().sort((a, b) -> Integer.compare(a.getPosition(), b.getPosition()));
-        return changed(day.getItinerary(), userId, dayNumber, null);
+        return changed(day.getItinerary(), userId, dayNumber, null, null);
     }
 
     /**
@@ -322,7 +325,7 @@ public class ItineraryService {
         // Flushed first, so the new item has its ID for the event, and comments left on the day can come back to it.
         itineraryRepository.flush();
         succession.apply(day.getItinerary(), dayNumber, List.of(), List.of(item));
-        return changed(day.getItinerary(), userId, dayNumber, item.getId());
+        return changed(day.getItinerary(), userId, dayNumber, item.getId(), item.getTitle());
     }
 
     /**
@@ -338,12 +341,14 @@ public class ItineraryService {
         for (ItineraryDay day : itinerary.getDays()) {
             List<ItineraryItemSuccession.Removed> removed = day.getItems().stream()
                     .filter(item -> item.getId().equals(itemId)).map(ItineraryItemSuccession.Removed::of).toList();
+            String title = day.getItems().stream().filter(item -> item.getId().equals(itemId))
+                    .map(ItineraryItem::getTitle).findFirst().orElse(null);
             if (day.getItems().removeIf(item -> item.getId().equals(itemId))) {
                 succession.apply(itinerary, day.getDayNumber(), removed, List.of());
                 for (int position = 0; position < day.getItems().size(); position++) {
                     day.getItems().get(position).setPosition(position);
                 }
-                return changed(itinerary, userId, day.getDayNumber(), itemId);
+                return changed(itinerary, userId, day.getDayNumber(), itemId, title);
             }
         }
         throw new ResourceNotFoundException("Item with id=%s not found".formatted(itemId));
@@ -597,12 +602,14 @@ public class ItineraryService {
 
     // Every change to a written itinerary counts, so clients can tell a newer copy from an older one, and the
     // travellers hear of it live.
-    private ItineraryResponse changed(Itinerary itinerary, UUID userId, int dayNumber, UUID itemId) {
+    private ItineraryResponse changed(Itinerary itinerary, UUID userId, int dayNumber, UUID itemId,
+                                      String itemTitle) {
         itinerary.setVersion(itinerary.getVersion() + 1);
         // Flushed now, so the response carries the stored updatedAt and the IDs of new items.
         itineraryRepository.saveAndFlush(itinerary);
-        notifier.activity(itinerary, userId, TripActivityType.ITINERARY_EDITED, itemId, Map.of(
-                "dayNumber", String.valueOf(dayNumber), "version", String.valueOf(itinerary.getVersion())));
+        notifier.activity(itinerary, userId, TripActivityType.ITINERARY_EDITED, itemId,
+                TripNotifier.titled(itinerary.getPlan(), itemTitle, Map.of("dayNumber", String.valueOf(dayNumber),
+                        "version", String.valueOf(itinerary.getVersion()))));
         return toResponse(itinerary, userId);
     }
 

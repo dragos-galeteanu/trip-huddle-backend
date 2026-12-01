@@ -533,6 +533,13 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 ## Phase 10: live plan changes and readable feed entries (amqp, destination, chat)
 
+> **Built.** Changes from what follows:
+> - `PROPOSAL_EXPIRED` and `PROPOSAL_STALE` are left to Phase 11, which publishes them; nothing would send them yet.
+> - `PLAN_UPDATED` carries no `version`: plans have none. It is sent with every save.
+> - `ITINERARY_STARTED`'s itinerary is its `targetId` and `itineraryId`, so `params` hold only `planTitle`.
+> - A collapsed entry now names the latest to change it: always the voter for votes, and whoever changed the plan last.
+> - Titles also reach `COMMENT_DELETED` and, for an added or removed item, `ITINERARY_EDITED`; a comment waiting on its day names no item.
+
 - **New `TripActivityType` values:**
   - `PLAN_UPDATED`, params `title`, `startDate`, `endDate`, `destinationIds` (comma-separated), `version`;
   - `PLAN_DELETED`, params `title`; its travellers are read before the plan is deleted;

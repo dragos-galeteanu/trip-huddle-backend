@@ -130,7 +130,8 @@ class VotesCommentsAndRemindersIT extends TripApiSupport {
             assertThat(changed.itineraryId()).isEqualTo(itinerary);
             assertThat(changed.targetId()).hasToString(museumItem);
             assertThat(changed.params()).containsEntry("targetType", "ITINERARY_ITEM").containsEntry("up", "1")
-                    .containsEntry("down", "1");
+                    .containsEntry("down", "1").containsEntry("itemTitle", "Tiles")
+                    .containsEntry("planTitle", "Lisbon long weekend");
             JsonNode votes = item(itinerary(itinerary, bob), museumItem).get("votes");
             assertThat(votes.get("mine").asInt()).isEqualTo(1);
             assertThat(votes.get("voterIds")).hasSize(2);
@@ -146,6 +147,9 @@ class VotesCommentsAndRemindersIT extends TripApiSupport {
             vote(ana, "PROPOSAL", UUID.randomUUID(), 1).andExpect(status().isUnprocessableEntity());
             vote(ana, "ITINERARY_ITEM", dayOne.get(0), 0).andExpect(status().isUnprocessableEntity());
 
+            assertThat(activities(TripActivityType.VOTE_CHANGED)).singleElement()
+                    .satisfies(event -> assertThat(event.params()).as("the destination's name")
+                            .containsEntry("itemTitle", "Lisbon"));
             JsonNode summary = body(call(get(PLANS + "/" + plan + "/votes/summary"), Caller.CUSTOMER, bob)
                     .andExpect(status().isOk()));
             assertThat(summary).singleElement().satisfies(entry -> {
@@ -310,7 +314,7 @@ class VotesCommentsAndRemindersIT extends TripApiSupport {
             TripActivityEvent created = activities(TripActivityType.COMMENT_CREATED).get(0);
             assertThat(created.actorUserId()).isEqualTo(ana);
             assertThat(created.params()).containsEntry("itemId", dayOne.get(0)).containsEntry("dayNumber", "1")
-                    .containsEntry("planTitle", "Lisbon long weekend")
+                    .containsEntry("planTitle", "Lisbon long weekend").containsEntry("itemTitle", "Tiles")
                     .containsEntry("preview", "Go early, it gets busy");
             call(get(comments(dayOne.get(0))), Caller.SUPPORT, UUID.randomUUID()).andExpect(status().isOk());
         }

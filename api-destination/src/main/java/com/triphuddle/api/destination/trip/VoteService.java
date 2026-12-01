@@ -9,12 +9,14 @@ import com.triphuddle.api.destination.entity.AssistantProposal;
 import com.triphuddle.api.destination.entity.Itinerary;
 import com.triphuddle.api.destination.entity.ItineraryItem;
 import com.triphuddle.api.destination.entity.ItineraryStatus;
+import com.triphuddle.api.destination.entity.Place;
 import com.triphuddle.api.destination.entity.ProposalStatus;
 import com.triphuddle.api.destination.entity.TripPlan;
 import com.triphuddle.api.destination.entity.Vote;
 import com.triphuddle.api.destination.entity.VoteTargetType;
 import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
+import com.triphuddle.api.destination.repository.PlaceRepository;
 import com.triphuddle.api.destination.repository.TripPlanRepository;
 import com.triphuddle.api.destination.repository.VoteRepository;
 import lombok.RequiredArgsConstructor;
@@ -55,6 +57,7 @@ public class VoteService {
     private final AssistantProposalRepository proposalRepository;
     private final ItineraryRepository itineraryRepository;
     private final TripPlanRepository planRepository;
+    private final PlaceRepository placeRepository;
     private final TripPlanService planService;
     private final TripNotifier notifier;
     private final Clock clock;
@@ -254,9 +257,20 @@ public class VoteService {
 
     private void published(TripPlan plan, UUID itineraryId, UUID userId, VoteTargetType targetType, UUID targetId) {
         VotesResponse votes = summaryOf(targetType, targetId, userId).votes();
-        notifier.activity(plan, itineraryId, userId, TripActivityType.VOTE_CHANGED, targetId, Map.of(
-                "targetType", targetType.name(), "up", String.valueOf(votes.up()),
-                "down", String.valueOf(votes.down())));
+        notifier.activity(plan, itineraryId, userId, TripActivityType.VOTE_CHANGED, targetId,
+                TripNotifier.titled(plan, titleOf(plan, targetType, targetId), Map.of(
+                        "targetType", targetType.name(), "up", String.valueOf(votes.up()),
+                        "down", String.valueOf(votes.down()))));
+    }
+
+    // What the feed shows for the thing voted on: an item's title, a destination's name, a proposal's summary.
+    private String titleOf(TripPlan plan, VoteTargetType targetType, UUID targetId) {
+        return switch (targetType) {
+            case ITINERARY_ITEM -> itineraryRepository.findItemOfPlan(targetId, plan.getId())
+                    .map(ItineraryItem::getTitle).orElse(null);
+            case PLAN_PLACE -> placeRepository.findById(targetId).map(Place::getName).orElse(null);
+            case PROPOSAL -> proposalRepository.findById(targetId).map(AssistantProposal::getSummary).orElse(null);
+        };
     }
 
     private VoteSummaryResponse summaryOf(VoteTargetType targetType, UUID targetId, UUID viewerId) {

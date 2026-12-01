@@ -1,5 +1,6 @@
 package com.triphuddle.api.destination.trip;
 
+import com.triphuddle.amqp.destination.TripActivityType;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.api.destination.config.TripProperties;
 import com.triphuddle.api.destination.dto.PlaceRef;
@@ -72,13 +73,18 @@ public class TripPlanService {
      *
      * @param planId the ID of the plan
      * @param request the new details
+     * @param userId the traveller changing it
      * @return the plan
      */
-    public TripPlanResponse update(UUID planId, TripPlanRequest request) {
+    public TripPlanResponse update(UUID planId, TripPlanRequest request, UUID userId) {
         TripPlan plan = find(planId);
         apply(plan, request);
         TripPlan saved = planRepository.saveAndFlush(plan);
         notifier.planChanged(saved, false);
+        notifier.activity(saved, null, userId, TripActivityType.PLAN_UPDATED, saved.getId(), Map.of(
+                "title", saved.getTitle(), "startDate", saved.getStartDate().toString(),
+                "endDate", saved.getEndDate().toString(), "placeIds", saved.getPlaceIds().stream()
+                        .map(UUID::toString).collect(Collectors.joining(","))));
         return toResponse(saved);
     }
 
@@ -86,11 +92,15 @@ public class TripPlanService {
      * Delete a plan.
      *
      * @param planId the ID of the plan
+     * @param userId the traveller deleting it
      */
-    public void delete(UUID planId) {
+    public void delete(UUID planId, UUID userId) {
         TripPlan plan = find(planId);
         plan.setDeletedAt(Instant.now());
         notifier.planDeleted(plan);
+        // Its travellers are named now, while the plan's group still says who they are.
+        notifier.activity(plan, null, userId, TripActivityType.PLAN_DELETED, plan.getId(),
+                Map.of("title", plan.getTitle()));
         log.info("Trip plan deleted [id={}]", planId);
     }
 

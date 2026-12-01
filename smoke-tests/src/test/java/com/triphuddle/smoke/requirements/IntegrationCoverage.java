@@ -335,6 +335,11 @@ final class IntegrationCoverage {
     void cht14() {
     }
 
+    @Requirement("CHT-15")
+    @CoveredBy({"api-chat:ActivityIT"})
+    void cht15() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {
@@ -420,6 +425,11 @@ final class IntegrationCoverage {
     @Requirement({"FR-40", "DST-17"})
     @CoveredBy({"api-destination:AccessIT", "api-destination:QuotaPeriodTest"})
     void dst17() {
+    }
+
+    @Requirement("DST-18")
+    @CoveredBy({"api-destination:TripsIT", "api-destination:VotesCommentsAndRemindersIT"})
+    void dst18() {
     }
 
     @Requirement({"FR-39", "EXP-1"})

@@ -322,7 +322,7 @@ These describe what the current code does.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-40 Any signed-in user can see whether they and each of their groups have access, the grace included, and their AI itineraries' limit, use this month and reset time; never another group's.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
-- FR-32 Travellers see changes to their trip live (plans, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored.
+- FR-32 Travellers see changes to their trip live (plans changed or deleted, itineraries asked for, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored. Trip events and feed entries name the plan and the item, destination or proposal they concern.
 - FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
 - FR-34 Travellers comment on items and reply one level deep. Comments follow their place, can be reported (three reports hide one until staff decide), and new ones are pushed to the group unless they muted its chat.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
@@ -1160,6 +1160,7 @@ sequenceDiagram
 - **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
 - **CHT-13** The activity feed holds what happened in a user's groups and trips, for the users who could see it then, and each user reads only their own. A redelivered event adds nothing, a voter's votes on a trip within the same 10 minutes are one entry, entries are kept 90 days, and a deleted user's doings leave every feed.
 - **CHT-14** A change to a trip's expenses reaches its travellers' topics only, a new expense on a group's trip is pushed with the same exclusions as a trip comment, and new expenses and settlements enter the activity feed.
+- **CHT-15** Plan changes, deletions and itineraries asked for enter the activity feed, a trip's plan changes within the same 10 minutes as one entry naming the latest to change it, and trip entries carry the titles of the plan and of the item, destination or proposal they concern.
 
 ---
 
@@ -1421,14 +1422,14 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
 | `type` | From | `params` |
 |---|---|---|
 | `ITINERARY_READY`, `ITINERARY_FAILED` | `ItineraryFinishedEvent`, for its travellers | `planTitle`, and `dayCount` when ready |
-| `DAY_REWRITTEN`, `PROPOSAL_APPLIED`, `COMMENT_CREATED`, `VOTE_CHANGED` | `TripActivityEvent`, for its travellers | the event's, without a comment's text |
+| `PLAN_UPDATED`, `PLAN_DELETED`, `ITINERARY_STARTED`, `DAY_REWRITTEN`, `PROPOSAL_APPLIED`, `COMMENT_CREATED`, `VOTE_CHANGED` | `TripActivityEvent`, for its travellers | the event's, without a comment's text: `planTitle` and `itemTitle` where it names an item, destination or proposal (see api-destination's docs) |
 | `TRIP_CREATED` | `TripPlanChangedEvent` with `isCreated`, for the plan's travellers then | `title`, `startDate`, `endDate` |
 | `EXPENSE_ADDED`, `SETTLEMENT_RECORDED` | `ExpenseChangedEvent`, for the trip's travellers | `title` (expenses), `amountMinor`, `currency` |
 | `MEMBER_JOINED` | `GroupMembershipCreatedEvent`, for the group chat's active members, the newcomer included | none |
 
 - **No text is stored:** clients write it in their own language from `type` and `params`, and name people from `actorUserId` through api-user's batch read.
 - **Once per event:** each entry keeps the ID of its event under a unique index, so a redelivered event adds nothing.
-- **Votes collapse:** a voter's votes on one trip within the same 10-minute window (fixed windows from the hour) share one entry, with the latest `params` and a `count`.
+- **Collapsing:** a voter's votes on one trip, and a trip's plan changes by anyone, within the same 10-minute window (fixed windows from the hour) share one entry, with the latest `params`, the latest `actorUserId` and a `count`.
 - **Live:** each new entry, and each collapsed one again with the same ID, is sent as `ACTIVITY_CREATED` to its audience.
 - **Retention:** a TTL index removes entries 90 days after they happened.
 - **Privacy:** a deleted user's doings are removed from every feed, and they are taken out of every audience. Someone who leaves a group keeps what they saw and gets nothing new, as with chat history.
@@ -1544,7 +1545,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
 - `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
 - `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12).
-- `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13).
+- `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13); plan changes collapsed, deletions, itineraries started and titles (CHT-15).
 - `ExpenseEventsIT`: expense changes to travellers, the push for a new expense and who it skips, and the feed entries (CHT-14).
 
 Each integration test empties the tables and the message and activity collections afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
@@ -1622,6 +1623,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-15** A group's admin can remind a member of the trip who hasn't entered their travel documents, once a day per member and trip, by email (verified users only) and push.
 - **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
+- **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
 
 ---
 
@@ -1811,22 +1813,25 @@ Each place has three sections, each generated in each language on its own and sh
 
 **Live changes:** every other change to a trip is published once its transaction commits, with the travellers of that moment (the plan's user, or its group's members as this service last heard of them).
 - **Plans:** `TripPlanChangedEvent` (with `isCreated`) on create and update, and `TripPlanDeletedEvent` on delete, each with a `changedAt` in microseconds for consumers' copies.
-- **Itineraries:** `TripActivityEvent`, which api-chat sends to each traveller's socket as `TRIP_UPDATED`:
+- **Everything else:** `TripActivityEvent`, which api-chat sends to each traveller's socket as `TRIP_UPDATED`. Events about an item, place or proposal carry `planTitle` and `itemTitle` (the item's title, the destination's name or the proposal's summary), so a feed or notification can say what changed without fetching it.
 
 | `type` | When | `actorUserId` | `targetId` | `params` |
 |---|---|---|---|---|
-| `ITINERARY_EDITED` | items reordered, added or removed | the traveller | the item added or removed; none for a reorder | `dayNumber`, `version` |
+| `PLAN_UPDATED` | a plan's details are saved | the traveller | the plan | `title`, `startDate`, `endDate`, `placeIds` (comma-separated) |
+| `PLAN_DELETED` | a plan is deleted, to the travellers it had | who deleted it | the plan | `title` |
+| `ITINERARY_STARTED` | an itinerary is asked for | the traveller | the itinerary | `planTitle` |
+| `ITINERARY_EDITED` | items reordered, added or removed | the traveller | the item added or removed; none for a reorder | `dayNumber`, `version`, `planTitle`, and `itemTitle` for an item added or removed |
 | `DAY_REWRITE_STARTED` | a day's rewrite is asked for | the traveller | the day | `dayNumber` |
 | `DAY_REWRITTEN` | the answer is applied | none | the day | `dayNumber`, `version` |
 | `DAY_REWRITE_FAILED` | the answer failed, or none came in time | none | the day | `dayNumber` |
-
-| `VOTE_CHANGED` | a vote cast, changed or taken back | the voter | the item or place | `targetType`, `up`, `down` |
-| `COMMENT_CREATED` | a comment or reply written | the author | the comment | `itemId`, `dayNumber`, `planTitle`, `preview` (the first 140 characters) |
-| `COMMENT_UPDATED`, `COMMENT_DELETED` | a comment edited or deleted | who did it | the comment | `itemId`, `dayNumber` |
-
-api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs). | `PROPOSAL_CREATED` | Huddle AI proposed a change | who asked | the proposal | `proposalType`, `dayNumber`, `conversationId` |
+| `VOTE_CHANGED` | a vote cast, changed or taken back | the voter | the item, place or proposal | `targetType`, `up`, `down`, `planTitle`, `itemTitle` |
+| `COMMENT_CREATED` | a comment or reply written | the author | the comment | `itemId`, `dayNumber`, `planTitle`, `itemTitle`, `preview` (the first 140 characters) |
+| `COMMENT_UPDATED`, `COMMENT_DELETED` | a comment edited or deleted | who did it | the comment | `itemId`, `dayNumber`, `planTitle`, and `itemTitle` unless the comment waits on its day |
+| `PROPOSAL_CREATED` | Huddle AI proposed a change | who asked | the proposal | `proposalType`, `dayNumber`, `conversationId` |
 | `PROPOSAL_APPLIED` | a traveller applied it | the traveller | the proposal | `dayNumber`, `version`, `proposalType` |
 | `PROPOSAL_REJECTED` | a traveller rejected it | the traveller | the proposal | `proposalType` |
+
+api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some types in the activity feed (see its docs).
 
 ## Votes and comments
 
@@ -1996,7 +2001,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `AccessIT`: the caller's own access and this month's itineraries, each of their groups' and never another's, unlimited and missing quotas, the grace and its end (DST-17).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
-- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12).
+- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12); plan changes and deletions, itineraries asked for, and the titles events carry (DST-18), with `VotesCommentsAndRemindersIT`.
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `VotesCommentsAndRemindersIT`: votes cast, changed and taken back, their targets, racing first votes, following places and pending votes (DST-13); threads, paging, edits, deletes, reports and staff settling them, comments following, waiting for and coming back with their places, and deleted users (DST-14); reminders, their once-a-day limit and who may send or get them (DST-15).
 - `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16).
@@ -3590,7 +3595,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `license` | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | `api-license` | `api-destination` |
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
-| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`: plan updated or deleted, itinerary started or edited, days, votes, comments, proposals), with its travellers, actor and `params` (titles included), through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes, activity feed) |
 | `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
 | `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
 | `chat` | `AssistantRequestedEvent`: a question to Huddle AI from a group's chat, with the chat's recent messages | `api-chat` | `api-destination` |
@@ -4604,7 +4609,7 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
 | Root README, "Software requirements" | FR-1 to FR-40, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 108 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-17, … |
+| Each service's README | 110 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-18, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -116,6 +117,25 @@ public class TripNotifier {
         messageProducer.publishAfterCommit(new TripActivityEvent(UUID.randomUUID(), plan.getId(), itineraryId,
                         groupIdOf(plan), actorUserId, travellersOf(plan), type, targetId, Map.copyOf(params), now()),
                 TripActivityContract.TRIP_ACTIVITY_EXCHANGE_NAME, "");
+    }
+
+    /**
+     * Add what a feed entry shows without another call: the plan's title and, when known, the item's.
+     *
+     * @param plan the plan
+     * @param itemTitle the title of the item, place or proposal the change is about, or null
+     * @param params the other details
+     * @return the details with the titles added
+     */
+    public static Map<String, String> titled(TripPlan plan, String itemTitle, Map<String, String> params) {
+        Map<String, String> titled = new HashMap<>(params);
+        if (plan.getTitle() != null) {
+            titled.put("planTitle", plan.getTitle());
+        }
+        if (itemTitle != null) {
+            titled.put("itemTitle", itemTitle);
+        }
+        return titled;
     }
 
     /**

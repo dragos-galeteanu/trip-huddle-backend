@@ -293,7 +293,7 @@ These describe what the current code does.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-40 Any signed-in user can see whether they and each of their groups have access, the grace included, and their AI itineraries' limit, use this month and reset time; never another group's.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
-- FR-32 Travellers see changes to their trip live (plans, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored.
+- FR-32 Travellers see changes to their trip live (plans changed or deleted, itineraries asked for, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored. Trip events and feed entries name the plan and the item, destination or proposal they concern.
 - FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
 - FR-34 Travellers comment on items and reply one level deep. Comments follow their place, can be reported (three reports hide one until staff decide), and new ones are pushed to the group unless they muted its chat.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.

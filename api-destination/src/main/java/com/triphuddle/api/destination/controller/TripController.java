@@ -123,27 +123,30 @@ public class TripController {
      *
      * @param planId the ID of the plan
      * @param request the new details
+     * @param authentication the caller
      * @return the plan
      */
     @PutMapping("/trip-plans/{planId}")
     @Operation(summary = "Update a trip plan")
     @PreAuthorize("@TripPolicy.canUse(authentication, #planId)")
     public ResponseEntity<TripPlanResponse> update(@PathVariable UUID planId,
-                                                   @Valid @RequestBody TripPlanRequest request) {
-        return ResponseEntity.ok(planService.update(planId, request));
+                                                   @Valid @RequestBody TripPlanRequest request,
+                                                   Authentication authentication) {
+        return ResponseEntity.ok(planService.update(planId, request, SecurityUtils.extractUserId(authentication)));
     }
 
     /**
      * Delete a plan: its creator, or an admin of its group.
      *
      * @param planId the ID of the plan
+     * @param authentication the caller
      * @return no content
      */
     @DeleteMapping("/trip-plans/{planId}")
     @Operation(summary = "Delete a trip plan")
     @PreAuthorize("@TripPolicy.canDelete(authentication, #planId)")
-    public ResponseEntity<Void> delete(@PathVariable UUID planId) {
-        planService.delete(planId);
+    public ResponseEntity<Void> delete(@PathVariable UUID planId, Authentication authentication) {
+        planService.delete(planId, SecurityUtils.extractUserId(authentication));
         return ResponseEntity.noContent().build();
     }
 

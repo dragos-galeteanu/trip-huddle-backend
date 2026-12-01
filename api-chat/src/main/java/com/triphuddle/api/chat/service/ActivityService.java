@@ -45,7 +45,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ActivityService {
 
-    static final Duration VOTE_WINDOW = Duration.ofMinutes(10);
+    static final Duration COLLAPSE_WINDOW = Duration.ofMinutes(10);
     // Text a comment's push carries, which the feed doesn't keep: a deleted comment would live on in it.
     private static final Set<String> PARAMS_NOT_KEPT = Set.of("preview");
 
@@ -74,7 +74,8 @@ public class ActivityService {
     }
 
     /**
-     * Record a change to a trip that belongs in the feed: a day rewritten, a proposal applied, a comment, a vote.
+     * Record a change to a trip that belongs in the feed: a plan changed or deleted, an itinerary started, a day
+     * rewritten, a proposal applied, a comment, a vote.
      *
      * @param event the change
      */
@@ -84,6 +85,9 @@ public class ActivityService {
             case PROPOSAL_APPLIED -> ActivityType.PROPOSAL_APPLIED;
             case COMMENT_CREATED -> ActivityType.COMMENT_CREATED;
             case VOTE_CHANGED -> ActivityType.VOTE_CHANGED;
+            case PLAN_UPDATED -> ActivityType.PLAN_UPDATED;
+            case PLAN_DELETED -> ActivityType.PLAN_DELETED;
+            case ITINERARY_STARTED -> ActivityType.ITINERARY_STARTED;
             default -> null;
         };
         if (type == null) {
@@ -93,7 +97,11 @@ public class ActivityService {
         params.keySet().removeAll(PARAMS_NOT_KEPT);
         Instant at = event.occurredAt() == null ? Instant.now() : event.occurredAt();
         if (type == ActivityType.VOTE_CHANGED && event.actorUserId() != null) {
-            recordVote(event, params, at);
+            recordCollapsed(event, type, "vote:%s:%s".formatted(event.actorUserId(), event.planId()), params, at);
+            return;
+        }
+        if (type == ActivityType.PLAN_UPDATED) {
+            recordCollapsed(event, type, "plan-updated:" + event.planId(), params, at);
             return;
         }
         record(type, event.travellerUserIds(), event.groupId(), event.planId(), event.actorUserId(), event.targetId(),
@@ -226,16 +234,18 @@ public class ActivityService {
         }
     }
 
-    // A voter's votes on one trip within the same 10-minute window are one entry, showing the latest counts.
-    private void recordVote(TripActivityEvent event, Map<String, String> params, Instant at) {
-        long window = at.toEpochMilli() / VOTE_WINDOW.toMillis();
-        String collapseKey = "vote:%s:%s:%d".formatted(event.actorUserId(), event.planId(), window);
+    // Changes with the same key within the same 10-minute window are one entry, showing the latest: a voter's votes
+    // on one trip, or a trip's plan changes by anyone (the entry names the latest to change it).
+    private void recordCollapsed(TripActivityEvent event, ActivityType type, String key, Map<String, String> params,
+                                 Instant at) {
+        long window = at.toEpochMilli() / COLLAPSE_WINDOW.toMillis();
+        String collapseKey = "%s:%d".formatted(key, window);
         Update update = new Update()
                 .setOnInsert("audienceUserIds", event.travellerUserIds())
                 .setOnInsert("groupId", event.groupId())
                 .setOnInsert("planId", event.planId())
-                .setOnInsert("actorUserId", event.actorUserId())
-                .setOnInsert("type", ActivityType.VOTE_CHANGED)
+                .set("actorUserId", event.actorUserId())
+                .setOnInsert("type", type)
                 .setOnInsert("sourceEventId", "trip:" + event.eventId())
                 .setOnInsert("createdAt", at)
                 .set("targetId", event.targetId())
@@ -249,8 +259,8 @@ public class ActivityService {
                     FindAndModifyOptions.options().upsert(true).returnNew(true), Activity.class);
             announce(saved);
         } catch (DuplicateKeyException e) {
-            // Two first votes of a window racing: the other made the entry; this one's counts come with the next.
-            log.info("Vote activity already being recorded [collapseKey={}]", collapseKey);
+            // Two first changes of a window racing: the other made the entry; this one's details come with the next.
+            log.info("Collapsed activity already being recorded [collapseKey={}]", collapseKey);
         }
     }
 

@@ -28,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * CHT-13: the activity feed: what each source event records and for whom, redelivery, votes collapsed over 10
- * minutes, paging and filters, and deleted users.
+ * minutes, paging and filters, and deleted users. CHT-15: plan changes, deletions and itineraries started, plan
+ * changes collapsed over 10 minutes, and entries naming what they concern.
  */
 class ActivityIT extends ChatApiSupport {
 
@@ -123,6 +124,44 @@ class ActivityIT extends ChatApiSupport {
         List<ActivityResponse> live = broker.to(bob, ChatEventType.ACTIVITY_CREATED).stream()
                 .map(event -> (ActivityResponse) event.payload()).toList();
         assertThat(live.get(0).id()).as("the collapsed entry comes again with its ID").isEqualTo(live.get(1).id());
+    }
+
+    @Test
+    void plan_changes_collapse_per_trip_and_deletions_and_new_itineraries_are_entries_naming_what_they_concern()
+            throws Exception {
+        UUID ana = user();
+        UUID bob = user();
+        UUID planId = UUID.randomUUID();
+        Instant windowStart = Instant.parse("2026-06-01T10:00:00Z");
+        List<UUID> both = List.of(ana, bob);
+
+        tripEvents.onActivity(trip(planId, null, ana, both, TripActivityType.PLAN_UPDATED, windowStart.plusSeconds(30),
+                Map.of("title", "Lisbon", "startDate", "2026-07-01", "endDate", "2026-07-03", "placeIds", "p")));
+        tripEvents.onActivity(trip(planId, null, bob, both, TripActivityType.PLAN_UPDATED, windowStart.plusSeconds(90),
+                Map.of("title", "Lisbon and Porto", "startDate", "2026-07-01", "endDate", "2026-07-05",
+                        "placeIds", "p,q")));
+        tripEvents.onActivity(trip(planId, null, ana, both, TripActivityType.ITINERARY_STARTED,
+                windowStart.plusSeconds(120), Map.of("planTitle", "Lisbon and Porto")));
+        tripEvents.onActivity(trip(planId, null, bob, both, TripActivityType.VOTE_CHANGED, windowStart.plusSeconds(150),
+                Map.of("targetType", "ITINERARY_ITEM", "up", "1", "down", "0", "itemTitle", "Serralves",
+                        "planTitle", "Lisbon and Porto")));
+        tripEvents.onActivity(trip(planId, null, ana, both, TripActivityType.PLAN_DELETED, windowStart.plusSeconds(180),
+                Map.of("title", "Lisbon and Porto")));
+
+        JsonNode entries = feed(bob, "").get("data");
+        assertThat(entries.findValuesAsText("type")).containsExactly("PLAN_DELETED", "VOTE_CHANGED",
+                "ITINERARY_STARTED", "PLAN_UPDATED");
+        JsonNode updated = find(entries, "PLAN_UPDATED");
+        assertThat(updated.get("count").asInt()).isEqualTo(2);
+        assertThat(updated.get("actorUserId").asText()).as("the latest to change it").isEqualTo(bob.toString());
+        assertThat(updated.get("params").get("title").asText()).isEqualTo("Lisbon and Porto");
+        assertThat(updated.get("params").get("placeIds").asText()).isEqualTo("p,q");
+        assertThat(find(entries, "VOTE_CHANGED").get("params").get("itemTitle").asText()).isEqualTo("Serralves");
+        assertThat(find(entries, "ITINERARY_STARTED").get("params").get("planTitle").asText())
+                .isEqualTo("Lisbon and Porto");
+        assertThat(find(entries, "PLAN_DELETED").get("actorUserId").asText()).isEqualTo(ana.toString());
+        assertThat(broker.to(bob, ChatEventType.TRIP_UPDATED)).as("each change reaches the travellers live")
+                .hasSize(5);
     }
 
     @Test

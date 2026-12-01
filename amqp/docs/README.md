@@ -103,7 +103,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `license` | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | `api-license` | `api-destination` |
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
-| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`: plan updated or deleted, itinerary started or edited, days, votes, comments, proposals), with its travellers, actor and `params` (titles included), through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes, activity feed) |
 | `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
 | `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
 | `chat` | `AssistantRequestedEvent`: a question to Huddle AI from a group's chat, with the chat's recent messages | `api-chat` | `api-destination` |

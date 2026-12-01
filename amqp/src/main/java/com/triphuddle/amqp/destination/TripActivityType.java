@@ -1,11 +1,18 @@
 package com.triphuddle.amqp.destination;
 
 /**
- * What happened to a trip, in a {@link TripActivityEvent}. Some values are used only by later features (votes,
- * comments and assistant proposals); consumers ignore the ones they don't handle.
+ * What happened to a trip, in a {@link TripActivityEvent}. Consumers ignore the ones they don't handle.
  */
 public enum TripActivityType {
-    // Items reordered, added or removed by hand; params: dayNumber, version.
+    // The plan's title, dates or destinations were changed; params: title, startDate, endDate, placeIds
+    // (comma-separated). Sent with every save, whether or not anything differs.
+    PLAN_UPDATED,
+    // The plan was deleted; params: title. Sent to the travellers it had.
+    PLAN_DELETED,
+    // An itinerary was asked for and is being written; params: planTitle.
+    ITINERARY_STARTED,
+    // Items reordered, added or removed by hand; params: dayNumber, version, planTitle, and itemTitle for an item
+    // added or removed.
     ITINERARY_EDITED,
     // A day's rewrite was asked for; params: dayNumber.
     DAY_REWRITE_STARTED,
@@ -13,8 +20,13 @@ public enum TripActivityType {
     DAY_REWRITTEN,
     // A day's rewrite failed or took too long, so the day stays as it was; params: dayNumber.
     DAY_REWRITE_FAILED,
+    // Votes on an item, destination or proposal changed; params: targetType, up, down, planTitle, and itemTitle (the
+    // item's title, the destination's name or the proposal's summary).
     VOTE_CHANGED,
+    // A comment was written; params: itemId, dayNumber, preview, planTitle, itemTitle.
     COMMENT_CREATED,
+    // A comment was edited, deleted, hidden or shown again; params: itemId, dayNumber, planTitle, and itemTitle
+    // unless the comment waits on its day.
     COMMENT_UPDATED,
     COMMENT_DELETED,
     PROPOSAL_CREATED,

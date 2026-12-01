@@ -404,6 +404,37 @@ class TripsIT extends TripApiSupport {
                         assertThat(deleted.planId()).isEqualTo(plan);
                         assertThat(deleted.groupId()).isEqualTo(groupId);
                     });
+            assertThat(activities()).extracting(TripActivityEvent::type)
+                    .containsExactly(TripActivityType.PLAN_UPDATED, TripActivityType.PLAN_DELETED);
+            TripActivityEvent updated = activities().get(0);
+            assertThat(updated.actorUserId()).isEqualTo(member);
+            assertThat(updated.targetId()).isEqualTo(plan);
+            assertThat(updated.groupId()).isEqualTo(groupId);
+            assertThat(updated.travellerUserIds()).containsExactlyInAnyOrder(admin, member);
+            assertThat(updated.params()).containsEntry("title", "Lisbon long weekend")
+                    .containsEntry("startDate", request.get("startDate").toString())
+                    .containsEntry("endDate", request.get("endDate").toString())
+                    .containsEntry("placeIds", lisbon.toString());
+            TripActivityEvent removed = activities().get(1);
+            assertThat(removed.actorUserId()).isEqualTo(admin);
+            assertThat(removed.travellerUserIds()).as("everyone it had").containsExactlyInAnyOrder(admin, member);
+            assertThat(removed.params()).containsEntry("title", "Lisbon long weekend");
+        }
+
+        @Test
+        void asking_for_an_itinerary_tells_the_travellers_it_is_being_written() throws Exception {
+            UUID plan = plan(traveller, planRequest(2));
+            published.reset();
+
+            UUID id = idOf(generate(plan, traveller));
+
+            TripActivityEvent started = onlyActivity();
+            assertThat(started.type()).isEqualTo(TripActivityType.ITINERARY_STARTED);
+            assertThat(started.itineraryId()).isEqualTo(id);
+            assertThat(started.targetId()).isEqualTo(id);
+            assertThat(started.actorUserId()).isEqualTo(traveller);
+            assertThat(started.travellerUserIds()).containsExactly(traveller);
+            assertThat(started.params()).containsExactly(Map.entry("planTitle", "Lisbon long weekend"));
         }
 
         @Test
@@ -461,7 +492,8 @@ class TripsIT extends TripApiSupport {
             assertThat(reordered.actorUserId()).isEqualTo(traveller);
             assertThat(reordered.travellerUserIds()).containsExactly(traveller);
             assertThat(reordered.targetId()).isNull();
-            assertThat(reordered.params()).containsEntry("dayNumber", "1").containsEntry("version", "1");
+            assertThat(reordered.params()).containsEntry("dayNumber", "1").containsEntry("version", "1")
+                    .containsEntry("planTitle", "Lisbon long weekend").doesNotContainKey("itemTitle");
 
             JsonNode added = body(call(post(ITINERARIES + "/" + id + "/days/2/items"), Caller.CUSTOMER, traveller,
                     Map.of("timeOfDay", "EVENING", "title", "Dinner")));
@@ -469,12 +501,14 @@ class TripsIT extends TripApiSupport {
             UUID newItem = UUID.fromString(dayTwo.get(dayTwo.size() - 1).get("id").asText());
             TripActivityEvent addition = onlyActivity();
             assertThat(addition.targetId()).isEqualTo(newItem);
-            assertThat(addition.params()).containsEntry("dayNumber", "2").containsEntry("version", "2");
+            assertThat(addition.params()).containsEntry("dayNumber", "2").containsEntry("version", "2")
+                    .containsEntry("itemTitle", "Dinner");
 
             call(delete(ITINERARIES + "/" + id + "/items/" + newItem), Caller.CUSTOMER, traveller);
             TripActivityEvent removal = onlyActivity();
             assertThat(removal.targetId()).isEqualTo(newItem);
-            assertThat(removal.params()).containsEntry("dayNumber", "2").containsEntry("version", "3");
+            assertThat(removal.params()).containsEntry("dayNumber", "2").containsEntry("version", "3")
+                    .containsEntry("itemTitle", "Dinner");
             assertThat(removal.eventId()).isNotEqualTo(addition.eventId());
         }
 

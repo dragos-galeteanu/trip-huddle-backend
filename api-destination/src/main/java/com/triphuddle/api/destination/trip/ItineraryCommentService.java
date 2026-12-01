@@ -84,9 +84,9 @@ public class ItineraryCommentService {
         commentRepository.saveAndFlush(comment);
         String preview = comment.getBody().length() <= PREVIEW_LENGTH ? comment.getBody()
                 : comment.getBody().substring(0, PREVIEW_LENGTH - 1) + "…";
-        notifier.activity(itinerary, userId, TripActivityType.COMMENT_CREATED, comment.getId(), Map.of(
-                "itemId", itemId.toString(), "dayNumber", String.valueOf(comment.getDayNumber()),
-                "planTitle", itinerary.getPlan().getTitle(), "preview", preview));
+        notifier.activity(itinerary, userId, TripActivityType.COMMENT_CREATED, comment.getId(),
+                TripNotifier.titled(itinerary.getPlan(), item.getTitle(), Map.of("itemId", itemId.toString(),
+                        "dayNumber", String.valueOf(comment.getDayNumber()), "preview", preview)));
         log.info("Itinerary comment written [id={}, itineraryId={}, itemId={}]", comment.getId(), itineraryId, itemId);
         return toResponse(comment, false);
     }
@@ -316,9 +316,16 @@ public class ItineraryCommentService {
 
     private void published(ItineraryComment comment, UUID userId, TripActivityType type) {
         itineraryRepository.findByIdAndDeletedAtIsNull(comment.getItineraryId()).ifPresent(itinerary ->
-                notifier.activity(itinerary, userId, type, comment.getId(), Map.of(
-                        "itemId", Objects.toString(comment.getItemId(), ""),
-                        "dayNumber", String.valueOf(comment.getDayNumber()))));
+                notifier.activity(itinerary, userId, type, comment.getId(), TripNotifier.titled(itinerary.getPlan(),
+                        itemTitleOf(comment), Map.of("itemId", Objects.toString(comment.getItemId(), ""),
+                                "dayNumber", String.valueOf(comment.getDayNumber())))));
+    }
+
+    // A comment waiting on its day has no item: then nothing is named.
+    private String itemTitleOf(ItineraryComment comment) {
+        return comment.getItemId() == null ? null : itineraryRepository
+                .findItemOfItinerary(comment.getItemId(), comment.getItineraryId())
+                .map(ItineraryItem::getTitle).orElse(null);
     }
 
     private void hide(ItineraryComment comment, String reason, UUID staffId) {
