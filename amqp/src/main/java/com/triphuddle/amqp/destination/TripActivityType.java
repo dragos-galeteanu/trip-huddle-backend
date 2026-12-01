@@ -29,7 +29,14 @@ public enum TripActivityType {
     // unless the comment waits on its day.
     COMMENT_UPDATED,
     COMMENT_DELETED,
+    // Huddle AI proposed a change; params: proposalType, dayNumber, conversationId.
     PROPOSAL_CREATED,
+    // A traveller applied a proposal; params: dayNumber, version, proposalType.
     PROPOSAL_APPLIED,
-    PROPOSAL_REJECTED
+    // A traveller rejected a proposal; params: proposalType.
+    PROPOSAL_REJECTED,
+    // A proposal's day changed before it was applied, so it can't be any more; params: proposalType.
+    PROPOSAL_STALE,
+    // A proposal was left open for 48 hours; no actor; params: proposalType.
+    PROPOSAL_EXPIRED
 }

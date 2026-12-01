@@ -4,8 +4,10 @@ import com.triphuddle.amqp.RabbitMQMessageProducer;
 import com.triphuddle.amqp.chat.AssistantRequestedContract;
 import com.triphuddle.amqp.chat.AssistantRequestedEvent;
 import com.triphuddle.amqp.destination.AssistantRepliedEvent;
+import com.triphuddle.amqp.destination.TripActivityEvent;
 import com.triphuddle.api.chat.config.AssistantProperties;
 import com.triphuddle.api.chat.config.ChatProperties;
+import com.triphuddle.api.chat.dto.AssistantAllowanceResponse;
 import com.triphuddle.api.chat.dto.AssistantMessageRequest;
 import com.triphuddle.api.chat.dto.ChatEventType;
 import com.triphuddle.api.chat.entity.AssistantInfo;
@@ -35,6 +37,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -49,6 +52,8 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class AssistantService {
+
+    private static final String PROPOSED = "PROPOSED";
 
     static final int MAX_CONTEXT_BODY = 1000;
     private static final String DEFAULT_LANGUAGE = "en";
@@ -109,15 +114,32 @@ public class AssistantService {
                 ChatMessage.class)) {
             throw new BusinessRuleException(ChatErrorCodes.ASSISTANT_BUSY, "Huddle AI is still answering");
         }
-        Instant dayStart = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC)
-                .toInstant();
-        long today = mongoTemplate.count(new Query(Criteria.where("kind").is(MessageKind.ASSISTANT)
-                .and("assistant.requestedBy").is(userId).and("createdAt").gte(dayStart)), ChatMessage.class);
-        if (today >= properties.maxRequestsPerUserPerDay()) {
+        if (askedToday(userId) >= properties.maxRequestsPerUserPerDay()) {
             throw new TooManyRequestsException(ChatErrorCodes.ASSISTANT_DAILY_LIMIT,
                     "You've asked Huddle AI %d times today; try again tomorrow"
                     .formatted(properties.maxRequestsPerUserPerDay()));
         }
+    }
+
+    /**
+     * Tell a user how many times they may still ask Huddle AI today.
+     *
+     * @param userId the user
+     * @return the daily limit, how many they asked today, and when the count starts again
+     */
+    public AssistantAllowanceResponse allowanceOf(UUID userId) {
+        return new AssistantAllowanceResponse(properties.maxRequestsPerUserPerDay(), (int) askedToday(userId),
+                dayStart().plus(Duration.ofDays(1)));
+    }
+
+    // Questions count by UTC day, as Huddle AI's placeholders the user asked for since midnight.
+    private long askedToday(UUID userId) {
+        return mongoTemplate.count(new Query(Criteria.where("kind").is(MessageKind.ASSISTANT)
+                .and("assistant.requestedBy").is(userId).and("createdAt").gte(dayStart())), ChatMessage.class);
+    }
+
+    private Instant dayStart() {
+        return LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
     }
 
     /**
@@ -138,7 +160,7 @@ public class AssistantService {
         placeholder.setClientMessageId("assistant:" + requestId);
         placeholder.setReplyToMessageId(asked.getId());
         placeholder.setAssistant(new AssistantInfo(requestId, AssistantStatus.PENDING, request.getPlanId(),
-                asked.getSenderId(), null, null, null));
+                asked.getSenderId(), null, null, null, null));
         ChatMessage saved = messageRepository.save(placeholder);
         eventPublisher.publish(audience.stream().map(ConversationParticipant::getUserId).toList(),
                 ChatEventType.MESSAGE_CREATED, conversation.getId(), messageMapper.toResponse(saved));
@@ -162,7 +184,9 @@ public class AssistantService {
     public void onReplied(AssistantRepliedEvent event) {
         AssistantStatus status = statusOf(event.status());
         Update update = new Update().set("assistant.status", status).set("assistant.proposalId", event.proposalId())
-                .set("assistant.proposalSummary", event.proposalSummary()).set("assistant.reason", event.reason())
+                .set("assistant.proposalSummary", event.proposalSummary())
+                .set("assistant.proposalStatus", event.proposalId() == null ? null : PROPOSED)
+                .set("assistant.reason", event.reason())
                 .set("body", event.reply()).set("updatedAt", clock.instant());
         ChatMessage answered = mongoTemplate.findAndModify(
                 pending().addCriteria(Criteria.where("assistant.requestId").is(event.requestId())), update,
@@ -180,6 +204,37 @@ public class AssistantService {
         eventPublisher.publish(audience.stream().map(ConversationParticipant::getUserId).toList(),
                 ChatEventType.MESSAGE_UPDATED, conversation.getId(), messageMapper.toResponse(answered));
         log.info("Huddle AI answered [requestId={}, status={}]", event.requestId(), status);
+    }
+
+    /**
+     * Show on Huddle AI's message what became of its proposal: applied, rejected, stale or expired. Only an open
+     * proposal's status changes, so a repeated or late event changes nothing.
+     *
+     * @param event the proposal's change, from api-destination
+     */
+    public void onProposalDecided(TripActivityEvent event) {
+        String decided = switch (event.type()) {
+            case PROPOSAL_APPLIED -> "APPLIED";
+            case PROPOSAL_REJECTED -> "REJECTED";
+            case PROPOSAL_STALE -> "STALE";
+            case PROPOSAL_EXPIRED -> "EXPIRED";
+            default -> null;
+        };
+        if (decided == null || event.targetId() == null) {
+            return;
+        }
+        ChatMessage updated = mongoTemplate.findAndModify(new Query(Criteria.where("assistant.proposalId")
+                        .is(event.targetId()).and("assistant.proposalStatus").in(Arrays.asList(null, PROPOSED))),
+                new Update().set("assistant.proposalStatus", decided).set("updatedAt", clock.instant()),
+                FindAndModifyOptions.options().returnNew(true), ChatMessage.class);
+        if (updated == null) {
+            log.info("Proposal already decided, or not in a chat [proposalId={}, status={}]", event.targetId(),
+                    decided);
+            return;
+        }
+        eventPublisher.publish(conversationService.activeParticipantIds(updated.getConversationId()),
+                ChatEventType.MESSAGE_UPDATED, updated.getConversationId(), messageMapper.toResponse(updated));
+        log.info("Proposal status shown [proposalId={}, status={}]", event.targetId(), decided);
     }
 
     /**

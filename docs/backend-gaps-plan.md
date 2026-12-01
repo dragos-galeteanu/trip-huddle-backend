@@ -552,6 +552,13 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 ## Phase 11: proposals listed and kept current (destination, chat)
 
+> **Built.** Changes from what follows:
+> - The STALE refusal already commits (`noRollbackFor`), so `PROPOSAL_STALE` is published in the same transaction, not its own. An expiry found by a traveller publishes `PROPOSAL_EXPIRED` too, not only the job's.
+> - The chat finds the message by `assistant.proposalId` (a new sparse index), so the events carry no `conversationId`.
+> - `proposalStatus` is a string on `AssistantInfo`: `PROPOSED` when the answer carries a proposal, then the first outcome. Outcomes are final in api-destination, so "only a `PROPOSED` status changes" is the whole ordering rule.
+> - The allowance endpoint (decision D) was built: `GET /api/v1/chats/assistant/allowance`.
+> - `PROPOSAL_REJECTED` now goes through the same helper as the new events; its params are unchanged.
+
 - **List:** `GET /api/v1/destinations/trip-plans/{planId}/assistant-proposals?status=&cursor=&limit=`, newest first, for whoever reads the plan. `status` takes one or more of PROPOSED, APPLIED, REJECTED, STALE, EXPIRED.
 - **Status events:** `expireDue` publishes `PROPOSAL_EXPIRED` for each one; the STALE refusal on apply publishes `PROPOSAL_STALE` after it commits (in its own transaction, as the apply rolls back).
 - **Chat message (api-chat):** on `PROPOSAL_APPLIED`, `REJECTED`, `EXPIRED` and `STALE`, find the message whose `assistant.proposalId` matches, set `assistant.proposalStatus`, and send `MESSAGE_UPDATED` to the chat. Idempotent: an older status never overwrites a newer one.

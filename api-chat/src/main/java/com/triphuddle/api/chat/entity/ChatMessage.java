@@ -22,7 +22,9 @@ import java.util.UUID;
         // History is read newest first by ObjectId, which also serves as the pagination cursor.
         @CompoundIndex(name = "ix_conversation_id", def = "{'conversationId': 1, '_id': -1}"),
         // A client retrying a send with the same clientMessageId gets the first message back.
-        @CompoundIndex(name = "uk_sender_client_message", def = "{'senderId': 1, 'clientMessageId': 1}", unique = true)
+        @CompoundIndex(name = "uk_sender_client_message", def = "{'senderId': 1, 'clientMessageId': 1}", unique = true),
+        // Huddle AI's message carrying a proposal, found when the proposal is decided.
+        @CompoundIndex(name = "ix_assistant_proposal", def = "{'assistant.proposalId': 1}", sparse = true)
 })
 @Data
 @EqualsAndHashCode(callSuper = true)

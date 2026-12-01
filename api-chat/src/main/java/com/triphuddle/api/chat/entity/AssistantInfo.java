@@ -28,6 +28,10 @@ public class AssistantInfo {
 
     private String proposalSummary;
 
+    // What became of the proposal, from api-destination: PROPOSED, then APPLIED, REJECTED, STALE or EXPIRED, which
+    // never change again. Null without a proposal.
+    private String proposalStatus;
+
     // Why it is UNAVAILABLE or FAILED: NOT_A_MEMBER, NO_LICENSE, BUDGET or TIMEOUT.
     private String reason;
 }

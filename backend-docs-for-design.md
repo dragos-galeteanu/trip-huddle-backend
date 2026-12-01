@@ -299,7 +299,7 @@ These describe what the current code does.
 - FR-8 Users chat in private and group conversations in real time (STOMP), with up to 4,000 characters and 10 attachments per message, edits, deletes, reactions, typing and read receipts.
 - FR-9 Users can block, mute and report. Staff review reports and may remove messages.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
-- FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours.
+- FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours. A trip's proposals are listed by status, the chat message shows what became of each, and each user sees how many questions they have left today.
 - FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor.
 
 **Licenses and payments**
@@ -1161,6 +1161,7 @@ sequenceDiagram
 - **CHT-13** The activity feed holds what happened in a user's groups and trips, for the users who could see it then, and each user reads only their own. A redelivered event adds nothing, a voter's votes on a trip within the same 10 minutes are one entry, entries are kept 90 days, and a deleted user's doings leave every feed.
 - **CHT-14** A change to a trip's expenses reaches its travellers' topics only, a new expense on a group's trip is pushed with the same exclusions as a trip comment, and new expenses and settlements enter the activity feed.
 - **CHT-15** Plan changes, deletions and itineraries asked for enter the activity feed, a trip's plan changes within the same 10 minutes as one entry naming the latest to change it, and trip entries carry the titles of the plan and of the item, destination or proposal they concern.
+- **CHT-16** Huddle AI's message shows its proposal's status: `PROPOSED`, then the first outcome api-destination publishes (applied, rejected, stale or expired), which nothing changes after. Each user can read how many questions they have left today.
 
 ---
 
@@ -1342,6 +1343,7 @@ All need a Firebase token. "Participants" includes those who left, for reading t
 | `GET /api/v1/chats/conversations?cursor=&limit=&type=` | any signed-in user (their own) |
 | `POST /api/v1/chats/conversations/private` `{userId}` | any signed-in user |
 | `GET /api/v1/chats/conversations/{id}` | participants |
+| `GET /api/v1/chats/assistant/allowance` | any signed-in user, for themselves (see Huddle AI) |
 | `PUT /api/v1/chats/conversations/{id}/mute` `{isMuted, mutedUntil}` | participants, except customers of a support chat |
 | `POST /api/v1/chats/conversations/{id}/read` `{messageId}` | participants |
 | `GET /api/v1/chats/conversations/{id}/messages?before=&after=&limit=` | participants; Support and Admin for support chats |
@@ -1406,7 +1408,7 @@ sequenceDiagram
 | `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 
-Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
+Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, proposalStatus, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
 
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
 - **Presence**: `SEND /app/presence` with `{"context": "trip-plan:<planId>", "isViewing": true}` on opening a trip and every 20 seconds while it is open, and `"isViewing": false` on leaving.
@@ -1442,6 +1444,8 @@ A participant asks Huddle AI by sending a message with `assistant: {planId, lang
 - **The placeholder:** the user's message is sent as usual, then an `ASSISTANT` message with no sender, replying to it, with `assistant {requestId, status: PENDING, planId, requestedBy}`. Both reach the chat as `MESSAGE_CREATED`.
 - **The question:** `AssistantRequestedEvent` goes to api-destination with the prompt and the chat's latest 30 participants' messages before it (`context-messages`), oldest first, each cut to 1,000 characters, leaving out deleted ones and those of anyone the asker blocks or is blocked by.
 - **The answer:** `AssistantRepliedEvent` fills the placeholder with a conditional update on its request and `PENDING`, so a repeated or late answer changes nothing. `READY` sets the text and any `proposalId` and `proposalSummary` (the proposal itself is api-destination's), counts as the chat's latest message, and pushes to the participants who haven't muted the chat. `UNAVAILABLE` gives a `reason`: `NOT_A_MEMBER`, `NO_LICENSE` or `BUDGET`. `FAILED` has no text. Each sends `MESSAGE_UPDATED`.
+- **The proposal's outcome:** an answer with a proposal sets `proposalStatus` `PROPOSED`. When api-destination publishes `PROPOSAL_APPLIED`, `PROPOSAL_REJECTED`, `PROPOSAL_STALE` or `PROPOSAL_EXPIRED`, the message carrying that proposal (found by `assistant.proposalId`, indexed) takes `APPLIED`, `REJECTED`, `STALE` or `EXPIRED` and is sent again as `MESSAGE_UPDATED`. Only a `PROPOSED` status changes, so a repeated or later event changes nothing. Without a proposal it stays null.
+- **The allowance:** `GET /api/v1/chats/assistant/allowance` gives the caller `{limit, used, resetsAt}`: the questions allowed a UTC day, those asked today, and the next midnight UTC.
 - **The timeout:** `AssistantTimeoutJob` (every `timeout-interval-ms`, 60 seconds) marks `FAILED`, reason `TIMEOUT`, the placeholders older than 5 minutes (`pending-timeout-minutes`), so the group can ask again.
 - **Its messages:** nobody edits them; group admins delete them, and they can be reacted to and reported like others.
 
@@ -1502,7 +1506,7 @@ A block between the two is refused with 403 `ACCESS_DENIED`.
 | consumes | `GroupMembershipDisabledEvent`, `GroupMembershipDeletedEvent` | the member leaves the chat |
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.chat.queue`; sends `ITINERARY_FINISHED` to the travellers' sockets |
 | consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
-| consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, and pushes new comments on a group's trip |
+| consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, pushes new comments on a group's trip, records feed entries, and shows a proposal's outcome on Huddle AI's message |
 | consumes | `AssistantRepliedEvent` | on `destination.assistant.replied.queue`; fills in Huddle AI's message |
 | consumes | `ExpenseChangedEvent` | on `expense.changed.chat.queue`; sends `EXPENSES_UPDATED` to the travellers' sockets, pushes new expenses on a group's trip, and records feed entries |
 | publishes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, when someone asks Huddle AI |
@@ -1544,7 +1548,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
 - `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
-- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12).
+- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12); a proposal's outcome shown once, and the allowance (CHT-16).
 - `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13); plan changes collapsed, deletions, itineraries started and titles (CHT-15).
 - `ExpenseEventsIT`: expense changes to travellers, the push for a new expense and who it skips, and the feed entries (CHT-14).
 
@@ -1624,6 +1628,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 - **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
+- **DST-19** A plan's proposals are listed newest first by status to whoever reads the plan, and every outcome (applied, rejected, stale, expired) is published once, with the proposal, to the plan's travellers.
 
 ---
 
@@ -1701,6 +1706,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /itinerary-comments/{id}/report {reason}` | its plan's travellers other than the author; answers `201` |
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
+| `GET /trip-plans/{planId}/assistant-proposals?status=&cursor=&limit=` | the plan's travellers, staff: its proposals newest first, each as below; `status` takes `PROPOSED`, `APPLIED`, `REJECTED`, `STALE` or `EXPIRED`, once or more (`?status=PROPOSED` for the chat's open votes), and all when absent |
 | `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
 | `POST /trip-plans/replay` | Admin: publishes every live plan again as `TripPlanChangedEvent` (not created), for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers keep the latest change, so for them nothing is new |
 | `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
@@ -1830,6 +1836,8 @@ Each place has three sections, each generated in each language on its own and sh
 | `PROPOSAL_CREATED` | Huddle AI proposed a change | who asked | the proposal | `proposalType`, `dayNumber`, `conversationId` |
 | `PROPOSAL_APPLIED` | a traveller applied it | the traveller | the proposal | `dayNumber`, `version`, `proposalType` |
 | `PROPOSAL_REJECTED` | a traveller rejected it | the traveller | the proposal | `proposalType` |
+| `PROPOSAL_STALE` | applying found its day changed | the traveller | the proposal | `proposalType` |
+| `PROPOSAL_EXPIRED` | 48 hours passed, found by the job or a traveller | none | the proposal | `proposalType` |
 
 api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some types in the activity feed (see its docs).
 
@@ -1871,7 +1879,10 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 
 **Deciding:** any traveller of the plan applies or rejects an open (`PROPOSED`) proposal, and votes on it (`targetType` `PROPOSAL`).
 - **Apply:** refused with `409` and the proposal marked `STALE` when the day's fingerprint changed (an edit, a rewrite, another proposal); `SUGGEST_PLACES` has nothing to apply (422). Otherwise the day changes in one step, votes and comments follow their places as for a rewrite, the `version` goes up once, and `PROPOSAL_APPLIED` is published.
-- **Expiry:** after 48 hours a proposal is `EXPIRED`, by the maintenance job or when someone tries to apply it (`409`).
+- **Reject:** marks it `REJECTED` and publishes `PROPOSAL_REJECTED`.
+- **Expiry:** after 48 hours a proposal is `EXPIRED`, by the maintenance job or when someone tries to apply or reject it (`409`).
+- **Every outcome is published:** `PROPOSAL_APPLIED`, `PROPOSAL_REJECTED`, `PROPOSAL_STALE` (by whoever tried to apply it; the refusal doesn't roll back, so the status and the event are kept) and `PROPOSAL_EXPIRED` (by nobody), each with the proposal as `targetId`. api-chat shows the outcome on the message that carried the proposal.
+- **Listing:** `GET /trip-plans/{planId}/assistant-proposals` pages a plan's proposals newest first, by status, so the chat's open votes and the itinerary need no proposal IDs from messages.
 
 **Reminders:** a group's admin reminds a member of the plan's group who has no nationality on record. Not themselves, not someone outside the group, and not twice for the same trip within 24 hours (`429`). It publishes `TravelDocumentsReminderRequestedEvent` for api-user's email and a push from here, with `type` `TRAVEL_DOCUMENTS_REMINDER`.
 
@@ -2004,7 +2015,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12); plan changes and deletions, itineraries asked for, and the titles events carry (DST-18), with `VotesCommentsAndRemindersIT`.
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `VotesCommentsAndRemindersIT`: votes cast, changed and taken back, their targets, racing first votes, following places and pending votes (DST-13); threads, paging, edits, deletes, reports and staff settling them, comments following, waiting for and coming back with their places, and deleted users (DST-14); reminders, their once-a-day limit and who may send or get them (DST-15).
-- `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16).
+- `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16); listing by status and page, and the stale and expired events (DST-19).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 
 Each integration test empties the `destination_*` tables afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs and MapStruct's generated code.
@@ -4609,7 +4620,7 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
 | Root README, "Software requirements" | FR-1 to FR-40, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 110 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-18, … |
+| Each service's README | 112 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-19, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

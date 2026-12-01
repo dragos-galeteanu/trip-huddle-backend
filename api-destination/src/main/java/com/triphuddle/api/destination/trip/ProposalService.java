@@ -22,9 +22,12 @@ import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
 import com.triphuddle.api.destination.repository.PlaceRepository;
 import com.triphuddle.api.destination.repository.TripPlanRepository;
+import com.triphuddle.common.dto.CursorPaginated;
+import com.triphuddle.common.dto.PageCursor;
 import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ConflictException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
+import com.triphuddle.common.filter.CursorPaginationFilter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -40,6 +43,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -157,6 +161,33 @@ public class ProposalService {
     }
 
     /**
+     * List a plan's proposals, newest first, for the chat's open votes or the itinerary.
+     *
+     * @param planId the plan
+     * @param statuses the statuses wanted; every status when empty
+     * @param filter the cursor and page size
+     * @param viewerId the caller, for their own votes
+     * @return a page of proposals
+     */
+    @Transactional(readOnly = true)
+    public CursorPaginated<ProposalResponse> getForPlan(UUID planId, Collection<ProposalStatus> statuses,
+                                                       CursorPaginationFilter filter, UUID viewerId) {
+        PageCursor cursor = PageCursor.decode(filter.getCursor(), 2);
+        boolean isFirst = cursor == null;
+        List<AssistantProposal> found = proposalRepository.findPage(planId,
+                statuses == null || statuses.isEmpty() ? EnumSet.allOf(ProposalStatus.class) : statuses, isFirst,
+                isFirst ? PageCursor.FIRST_INSTANT : cursor.instantAt(0),
+                isFirst ? PageCursor.FIRST_ID : cursor.uuidAt(1), filter.toLimit());
+        return CursorPaginated.of(found, filter.getLimit(), proposal -> PageCursor.of(proposal.getCreatedAt(),
+                proposal.getId()), page -> {
+                    Map<UUID, VotesResponse> votes = voteService.forTargets(VoteTargetType.PROPOSAL,
+                            page.stream().map(AssistantProposal::getId).toList(), viewerId);
+                    return page.stream().map(proposal -> toResponse(proposal,
+                            votes.getOrDefault(proposal.getId(), VotesResponse.NONE))).toList();
+                });
+    }
+
+    /**
      * Apply a proposal to the itinerary, unless its day changed since it was proposed.
      *
      * @param proposalId the proposal
@@ -177,6 +208,8 @@ public class ProposalService {
         if (day == null || !fingerprint(day).equals(proposal.getBaseDayFingerprint())) {
             proposal.setStatus(ProposalStatus.STALE);
             proposalRepository.saveAndFlush(proposal);
+            // The refusal doesn't roll back, so the status and this event are kept.
+            announce(proposal, userId, TripActivityType.PROPOSAL_STALE);
             throw new ConflictException(TripErrorCodes.PROPOSAL_STALE,
                     "The day changed since Huddle AI proposed this; ask it again");
         }
@@ -197,20 +230,21 @@ public class ProposalService {
     public ProposalResponse reject(UUID proposalId, UUID userId) {
         AssistantProposal proposal = lockOpen(proposalId);
         decide(proposal, ProposalStatus.REJECTED, userId);
-        planRepository.findByIdAndDeletedAtIsNull(proposal.getPlanId()).ifPresent(plan -> notifier.activity(plan,
-                proposal.getItineraryId(), userId, TripActivityType.PROPOSAL_REJECTED, proposal.getId(),
-                Map.of("proposalType", proposal.getType().name())));
+        announce(proposal, userId, TripActivityType.PROPOSAL_REJECTED);
         return toResponse(proposal, userId);
     }
 
     /**
-     * Expire the open proposals past their time.
+     * Expire the open proposals past their time, telling their travellers.
      *
      * @return how many expired
      */
     public int expireDue() {
         List<AssistantProposal> expired = proposalRepository.lockExpired(clock.instant(), PageRequest.of(0, 100));
-        expired.forEach(proposal -> proposal.setStatus(ProposalStatus.EXPIRED));
+        expired.forEach(proposal -> {
+            proposal.setStatus(ProposalStatus.EXPIRED);
+            announce(proposal, null, TripActivityType.PROPOSAL_EXPIRED);
+        });
         return expired.size();
     }
 
@@ -236,9 +270,17 @@ public class ProposalService {
         if (proposal.getExpiresAt().isBefore(clock.instant())) {
             proposal.setStatus(ProposalStatus.EXPIRED);
             proposalRepository.saveAndFlush(proposal);
+            announce(proposal, null, TripActivityType.PROPOSAL_EXPIRED);
             throw new ConflictException(TripErrorCodes.PROPOSAL_EXPIRED, "The proposal expired; ask Huddle AI again");
         }
         return proposal;
+    }
+
+    // Tells the plan's travellers, and through api-chat the message that carried it, what became of the proposal.
+    private void announce(AssistantProposal proposal, UUID actorUserId, TripActivityType type) {
+        planRepository.findByIdAndDeletedAtIsNull(proposal.getPlanId()).ifPresent(plan -> notifier.activity(plan,
+                proposal.getItineraryId(), actorUserId, type, proposal.getId(),
+                Map.of("proposalType", proposal.getType().name())));
     }
 
     private void decide(AssistantProposal proposal, ProposalStatus status, UUID userId) {
@@ -276,6 +318,11 @@ public class ProposalService {
     }
 
     private ProposalResponse toResponse(AssistantProposal proposal, UUID viewerId) {
+        return toResponse(proposal, voteService.forTargets(VoteTargetType.PROPOSAL, List.of(proposal.getId()),
+                viewerId).getOrDefault(proposal.getId(), VotesResponse.NONE));
+    }
+
+    private ProposalResponse toResponse(AssistantProposal proposal, VotesResponse votes) {
         ProposalPayload payload = proposal.getPayload();
         Set<UUID> placeIds = new HashSet<>(payload.placeIds());
         payload.items().stream().map(ProposalPayload.Item::placeId).filter(Objects::nonNull).forEach(placeIds::add);
@@ -287,8 +334,6 @@ public class ProposalService {
             items.add(new ProposalResponse.Item(position, item.timeOfDay(), item.title(), item.description(),
                     item.placeId() == null ? null : places.get(item.placeId()), item.durationMinutes(), item.tips()));
         }
-        VotesResponse votes = voteService.forTargets(VoteTargetType.PROPOSAL, List.of(proposal.getId()), viewerId)
-                .getOrDefault(proposal.getId(), VotesResponse.NONE);
         return new ProposalResponse(proposal.getId(), proposal.getPlanId(), proposal.getItineraryId(),
                 proposal.getDayNumber(), proposal.getType(), proposal.getSummary(), proposal.getStatus(), items,
                 payload.removeItemIds(), payload.placeIds().stream().map(places::get).filter(Objects::nonNull)

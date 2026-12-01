@@ -68,6 +68,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 - **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
+- **DST-19** A plan's proposals are listed newest first by status to whoever reads the plan, and every outcome (applied, rejected, stale, expired) is published once, with the proposal, to the plan's travellers.
 
 ---
 
@@ -145,6 +146,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /itinerary-comments/{id}/report {reason}` | its plan's travellers other than the author; answers `201` |
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
+| `GET /trip-plans/{planId}/assistant-proposals?status=&cursor=&limit=` | the plan's travellers, staff: its proposals newest first, each as below; `status` takes `PROPOSED`, `APPLIED`, `REJECTED`, `STALE` or `EXPIRED`, once or more (`?status=PROPOSED` for the chat's open votes), and all when absent |
 | `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
 | `POST /trip-plans/replay` | Admin: publishes every live plan again as `TripPlanChangedEvent` (not created), for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers keep the latest change, so for them nothing is new |
 | `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
@@ -274,6 +276,8 @@ Each place has three sections, each generated in each language on its own and sh
 | `PROPOSAL_CREATED` | Huddle AI proposed a change | who asked | the proposal | `proposalType`, `dayNumber`, `conversationId` |
 | `PROPOSAL_APPLIED` | a traveller applied it | the traveller | the proposal | `dayNumber`, `version`, `proposalType` |
 | `PROPOSAL_REJECTED` | a traveller rejected it | the traveller | the proposal | `proposalType` |
+| `PROPOSAL_STALE` | applying found its day changed | the traveller | the proposal | `proposalType` |
+| `PROPOSAL_EXPIRED` | 48 hours passed, found by the job or a traveller | none | the proposal | `proposalType` |
 
 api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some types in the activity feed (see its docs).
 
@@ -315,7 +319,10 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 
 **Deciding:** any traveller of the plan applies or rejects an open (`PROPOSED`) proposal, and votes on it (`targetType` `PROPOSAL`).
 - **Apply:** refused with `409` and the proposal marked `STALE` when the day's fingerprint changed (an edit, a rewrite, another proposal); `SUGGEST_PLACES` has nothing to apply (422). Otherwise the day changes in one step, votes and comments follow their places as for a rewrite, the `version` goes up once, and `PROPOSAL_APPLIED` is published.
-- **Expiry:** after 48 hours a proposal is `EXPIRED`, by the maintenance job or when someone tries to apply it (`409`).
+- **Reject:** marks it `REJECTED` and publishes `PROPOSAL_REJECTED`.
+- **Expiry:** after 48 hours a proposal is `EXPIRED`, by the maintenance job or when someone tries to apply or reject it (`409`).
+- **Every outcome is published:** `PROPOSAL_APPLIED`, `PROPOSAL_REJECTED`, `PROPOSAL_STALE` (by whoever tried to apply it; the refusal doesn't roll back, so the status and the event are kept) and `PROPOSAL_EXPIRED` (by nobody), each with the proposal as `targetId`. api-chat shows the outcome on the message that carried the proposal.
+- **Listing:** `GET /trip-plans/{planId}/assistant-proposals` pages a plan's proposals newest first, by status, so the chat's open votes and the itinerary need no proposal IDs from messages.
 
 **Reminders:** a group's admin reminds a member of the plan's group who has no nationality on record. Not themselves, not someone outside the group, and not twice for the same trip within 24 hours (`429`). It publishes `TravelDocumentsReminderRequestedEvent` for api-user's email and a push from here, with `type` `TRAVEL_DOCUMENTS_REMINDER`.
 
@@ -448,7 +455,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12); plan changes and deletions, itineraries asked for, and the titles events carry (DST-18), with `VotesCommentsAndRemindersIT`.
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `VotesCommentsAndRemindersIT`: votes cast, changed and taken back, their targets, racing first votes, following places and pending votes (DST-13); threads, paging, edits, deletes, reports and staff settling them, comments following, waiting for and coming back with their places, and deleted users (DST-14); reminders, their once-a-day limit and who may send or get them (DST-15).
-- `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16).
+- `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16); listing by status and page, and the stale and expired events (DST-19).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 
 Each integration test empties the `destination_*` tables afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs and MapStruct's generated code.

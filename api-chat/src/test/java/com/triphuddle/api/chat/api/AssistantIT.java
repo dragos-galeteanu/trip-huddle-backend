@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.triphuddle.amqp.chat.AssistantRequestedContract;
 import com.triphuddle.amqp.chat.AssistantRequestedEvent;
 import com.triphuddle.amqp.destination.AssistantRepliedEvent;
+import com.triphuddle.amqp.destination.TripActivityEvent;
+import com.triphuddle.amqp.destination.TripActivityType;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.api.chat.dto.ChatEvent;
 import com.triphuddle.api.chat.dto.ChatEventType;
@@ -14,6 +16,7 @@ import com.triphuddle.api.chat.entity.ChatMessage;
 import com.triphuddle.api.chat.entity.MessageKind;
 import com.triphuddle.api.chat.job.AssistantTimeoutJob;
 import com.triphuddle.api.chat.messaging.AssistantEventListener;
+import com.triphuddle.api.chat.messaging.TripEventListener;
 import com.triphuddle.testsupport.security.Caller;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
@@ -25,6 +28,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +37,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -40,12 +46,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * CHT-12: Huddle AI in group chats: asking posts a placeholder and sends the question with the chat's recent
- * messages; the answer fills it in, or it fails after its timeout. api-destination is answered by hand.
+ * messages; the answer fills it in, or it fails after its timeout. api-destination is answered by hand. CHT-16: the
+ * message shows what became of its proposal, and each user's allowance for the day.
  */
 class AssistantIT extends ChatApiSupport {
 
     @Autowired AssistantEventListener assistantEvents;
     @Autowired AssistantTimeoutJob timeoutJob;
+    @Autowired TripEventListener tripEvents;
+
+    TripActivityEvent proposalEvent(UUID proposalId, TripActivityType type, UUID actor) {
+        return new TripActivityEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, actor,
+                List.of(actor == null ? UUID.randomUUID() : actor), type, proposalId,
+                Map.of("proposalType", "REPLACE_DAY"), Instant.now());
+    }
 
     ResultActions ask(UUID chat, UUID user, String body, UUID planId) throws Exception {
         Map<String, Object> assistant = new HashMap<>();
@@ -124,7 +138,7 @@ class AssistantIT extends ChatApiSupport {
             earlier.setKind(MessageKind.ASSISTANT);
             earlier.setClientMessageId("assistant:" + UUID.randomUUID());
             earlier.setAssistant(new AssistantInfo(UUID.randomUUID(),
-                    AssistantStatus.READY, null, ana, null, null, null));
+                    AssistantStatus.READY, null, ana, null, null, null, null));
             mongo.save(earlier);
         }
         ask(otherChat, ana, "@Huddle AI once more", null).andExpect(status().isTooManyRequests())
@@ -208,5 +222,52 @@ class AssistantIT extends ChatApiSupport {
                 .andExpect(status().isForbidden());
         call(delete(MESSAGES + "/" + messageId), Caller.CUSTOMER, bob).andExpect(status().isForbidden());
         call(delete(MESSAGES + "/" + messageId), Caller.CUSTOMER, ana).andExpect(status().isOk());
+    }
+
+    @Test
+    void the_message_shows_its_proposals_status_once_decided_and_a_later_event_changes_nothing() throws Exception {
+        UUID ana = user();
+        UUID bob = user();
+        UUID chat = conversationOfGroup(group(ana, bob));
+        ask(chat, ana, "@Huddle AI calmer Saturday?", null);
+        UUID requestId = requested().requestId();
+        UUID proposalId = UUID.randomUUID();
+        assistantEvents.onReplied(new AssistantRepliedEvent(requestId, chat, "READY", "Try the tile museum",
+                proposalId, "Calmer day", null));
+        assertThat(placeholder(requestId).getAssistant().getProposalStatus()).isEqualTo("PROPOSED");
+        broker.reset();
+
+        tripEvents.onActivity(proposalEvent(proposalId, TripActivityType.PROPOSAL_APPLIED, bob));
+        tripEvents.onActivity(proposalEvent(proposalId, TripActivityType.PROPOSAL_EXPIRED, null));
+        tripEvents.onActivity(proposalEvent(UUID.randomUUID(), TripActivityType.PROPOSAL_REJECTED, bob));
+
+        assertThat(placeholder(requestId).getAssistant().getProposalStatus()).as("applied stays applied")
+                .isEqualTo("APPLIED");
+        List<ChatEvent> updated = broker.to(ana, ChatEventType.MESSAGE_UPDATED);
+        assertThat(updated).as("once, to the chat").singleElement().satisfies(event -> {
+            assertThat(event.conversationId()).isEqualTo(chat);
+            assertThat(((MessageResponse) event.payload()).assistant().getProposalStatus()).isEqualTo("APPLIED");
+        });
+        ask(chat, bob, "@Huddle AI anything else?", null);
+        UUID talkOnly = requested().requestId();
+        assistantEvents.onReplied(new AssistantRepliedEvent(talkOnly, chat, "READY", "Enjoy", null, null, null));
+        assertThat(placeholder(talkOnly).getAssistant().getProposalStatus()).as("no proposal, no status").isNull();
+    }
+
+    @Test
+    void each_user_sees_how_many_questions_are_left_today_and_when_they_come_back() throws Exception {
+        UUID ana = user();
+        UUID chat = conversationOfGroup(group(ana));
+        ask(chat, ana, "@Huddle AI hi", null);
+
+        JsonNode allowance = body(call(get("/api/v1/chats/assistant/allowance"), Caller.CUSTOMER, ana)
+                .andExpect(status().isOk()));
+
+        assertThat(allowance.get("limit").asInt()).isEqualTo(20);
+        assertThat(allowance.get("used").asInt()).isEqualTo(1);
+        assertThat(Instant.parse(allowance.get("resetsAt").asText())).isEqualTo(LocalDate.now(ZoneOffset.UTC)
+                .plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
+        assertThat(body(call(get("/api/v1/chats/assistant/allowance"), Caller.CUSTOMER, user()))
+                .get("used").asInt()).isZero();
     }
 }

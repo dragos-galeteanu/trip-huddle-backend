@@ -26,6 +26,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -117,7 +118,14 @@ class AssistantIT extends TripApiSupport {
         return call(post(PROPOSALS + "/" + proposalId + "/" + decision), Caller.CUSTOMER, user);
     }
 
-    List<TripActivityEvent> activities(TripActivityType type) {
+    // The IDs of a page's proposals, not of the places inside them.
+    List<String> idsOf(JsonNode page) {
+        List<String> ids = new ArrayList<>();
+        page.get("data").forEach(proposal -> ids.add(proposal.get("id").asText()));
+        return ids;
+    }
+
+        List<TripActivityEvent> activities(TripActivityType type) {
         return published.published().stream().map(p -> p.payload()).filter(TripActivityEvent.class::isInstance)
                 .map(TripActivityEvent.class::cast).filter(event -> event.type() == type).toList();
     }
@@ -302,6 +310,13 @@ class AssistantIT extends TripApiSupport {
                     .andExpect(jsonPath("$.message").value(containsString("day changed")));
             assertThat(body(call(get(PROPOSALS + "/" + proposalId), Caller.CUSTOMER, ana)).get("status").asText())
                     .isEqualTo("STALE");
+            assertThat(activities(TripActivityType.PROPOSAL_STALE)).as("for the chat to show it")
+                    .singleElement().satisfies(stale -> {
+                        assertThat(stale.targetId()).isEqualTo(proposalId);
+                        assertThat(stale.actorUserId()).isEqualTo(ana);
+                        assertThat(stale.travellerUserIds()).containsExactlyInAnyOrder(admin, ana);
+                        assertThat(stale.params()).containsEntry("proposalType", "REPLACE_DAY");
+                    });
         }
 
         @Test
@@ -318,6 +333,54 @@ class AssistantIT extends TripApiSupport {
                     .isEqualTo("EXPIRED");
             assertThat(body(call(get(PROPOSALS + "/" + byTraveller), Caller.CUSTOMER, ana)).get("status").asText())
                     .isEqualTo("EXPIRED");
+            assertThat(activities(TripActivityType.PROPOSAL_EXPIRED)).as("once each, by nobody")
+                    .extracting(TripActivityEvent::targetId).containsExactlyInAnyOrder(byJob, byTraveller);
+            assertThat(activities(TripActivityType.PROPOSAL_EXPIRED)).allSatisfy(expired ->
+                    assertThat(expired.actorUserId()).isNull());
+        }
+
+        @Test
+        void a_plans_proposals_are_listed_newest_first_by_status_a_page_at_a_time() throws Exception {
+            UUID rejected = proposed(proposal("REPLACE_DAY", itinerary, 1, item("Tiles", museum), "", ""));
+            decide(rejected, "reject", ana).andExpect(status().isOk());
+            UUID added = proposed(proposal("ADD_ITEMS", itinerary, 2, item("Fado", ""), "", ""));
+            UUID suggested = proposed(proposal("SUGGEST_PLACES", "", 0, "", "", "\"" + museum + "\""));
+            call(put(PLANS + "/" + plan + "/votes"), Caller.CUSTOMER, admin,
+                    Map.of("targetType", "PROPOSAL", "targetId", added, "value", 1)).andExpect(status().isOk());
+            String list = PLANS + "/" + plan + "/assistant-proposals";
+
+            JsonNode open = body(call(get(list + "?status=PROPOSED"), Caller.CUSTOMER, ana)
+                    .andExpect(status().isOk()));
+            assertThat(idsOf(open))
+                    .containsExactlyInAnyOrder(added.toString(), suggested.toString());
+            JsonNode votedOn = open.get("data").get(0).get("id").asText().equals(added.toString())
+                    ? open.get("data").get(0) : open.get("data").get(1);
+            assertThat(votedOn.get("votes").get("up").asInt()).isEqualTo(1);
+            assertThat(votedOn.get("summary").asText()).isEqualTo("Calmer day");
+            JsonNode closed = body(call(get(list + "?status=REJECTED&status=APPLIED"), Caller.CUSTOMER, ana));
+            assertThat(idsOf(closed)).containsExactly(rejected.toString());
+
+            JsonNode first = body(call(get(list + "?limit=2"), Caller.CUSTOMER, ana));
+            assertThat(first.get("data")).hasSize(2);
+            JsonNode second = body(call(get(list + "?limit=2&cursor=" + first.get("nextCursor").asText()),
+                    Caller.CUSTOMER, ana));
+            List<String> all = new ArrayList<>(idsOf(first));
+            all.addAll(idsOf(second));
+            assertThat(all).containsExactlyInAnyOrder(rejected.toString(), added.toString(), suggested.toString());
+            List<Instant> created = all.stream().map(id -> {
+                try {
+                    return Instant.parse(body(call(get(PROPOSALS + "/" + id), Caller.CUSTOMER, ana))
+                            .get("createdAt").asText());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }).toList();
+            assertThat(created).as("newest first").isSortedAccordingTo(Comparator.reverseOrder());
+
+            UUID outsider = planner(Map.of(ACCESS, "true"));
+            call(get(list), Caller.CUSTOMER, outsider).andExpect(status().isForbidden());
+            call(get(list), Caller.INSPECTOR, UUID.randomUUID()).andExpect(status().isOk());
+            call(get(list + "?status=NOPE"), Caller.CUSTOMER, ana).andExpect(status().isBadRequest());
         }
 
         @Test

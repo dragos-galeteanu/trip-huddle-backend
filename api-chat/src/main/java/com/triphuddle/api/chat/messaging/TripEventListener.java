@@ -9,6 +9,7 @@ import com.triphuddle.amqp.destination.TripPlanDeletedContract;
 import com.triphuddle.amqp.destination.TripPlanDeletedEvent;
 import com.triphuddle.api.chat.dto.ChatEventType;
 import com.triphuddle.api.chat.service.ActivityService;
+import com.triphuddle.api.chat.service.AssistantService;
 import com.triphuddle.api.chat.service.ChatEventPublisher;
 import com.triphuddle.api.chat.service.PushNotificationService;
 import com.triphuddle.api.chat.service.TripPlanCopyService;
@@ -30,6 +31,7 @@ public class TripEventListener {
     private final ChatEventPublisher eventPublisher;
     private final PushNotificationService pushService;
     private final ActivityService activityService;
+    private final AssistantService assistantService;
 
     /**
      * Record a plan that was created or changed.
@@ -57,7 +59,8 @@ public class TripEventListener {
     }
 
     /**
-     * Send a change to a trip to each traveller's user topic.
+     * Send a change to a trip to each traveller's user topic, record it in the feed, and show a decided proposal on
+     * Huddle AI's message.
      *
      * @param event what changed
      */
@@ -73,5 +76,6 @@ public class TripEventListener {
             pushService.notifyTripComment(event);
         }
         activityService.onTripActivity(event);
+        assistantService.onProposalDecided(event);
     }
 }
