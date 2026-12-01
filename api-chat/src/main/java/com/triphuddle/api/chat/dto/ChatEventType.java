@@ -20,5 +20,8 @@ public enum ChatEventType {
     // that plan or itinerary, and drop an event whose params.version is not above the copy they hold.
     TRIP_UPDATED,
     // A fellow traveller is viewing a trip, or stopped; the payload is a PresencePayload. Never stored.
-    PRESENCE
+    PRESENCE,
+    // An entry of the user's activity feed, new or (for collapsed votes) updated; the payload is an
+    // ActivityResponse, to add or replace by its ID.
+    ACTIVITY_CREATED
 }

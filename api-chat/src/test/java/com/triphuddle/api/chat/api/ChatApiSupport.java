@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triphuddle.amqp.group.GroupCreatedEvent;
 import com.triphuddle.amqp.group.GroupMembershipCreatedEvent;
+import com.triphuddle.api.chat.entity.Activity;
 import com.triphuddle.api.chat.entity.ChatMessage;
 import com.triphuddle.api.chat.messaging.GroupEventListener;
 import com.triphuddle.api.chat.messaging.UserEventListener;
@@ -77,6 +78,7 @@ abstract class ChatApiSupport {
         jdbc.execute("truncate support_ticket_events, support_tickets, message_reports, user_blocks, "
                 + "conversation_participants, conversations, chat_users, chat_trip_plans cascade");
         mongo.remove(new org.springframework.data.mongodb.core.query.Query(), ChatMessage.class);
+        mongo.remove(new org.springframework.data.mongodb.core.query.Query(), Activity.class);
     }
 
     /** A user as api-user announced them. */

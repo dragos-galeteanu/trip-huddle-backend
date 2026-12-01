@@ -8,6 +8,7 @@ import com.triphuddle.amqp.destination.TripPlanChangedEvent;
 import com.triphuddle.amqp.destination.TripPlanDeletedContract;
 import com.triphuddle.amqp.destination.TripPlanDeletedEvent;
 import com.triphuddle.api.chat.dto.ChatEventType;
+import com.triphuddle.api.chat.service.ActivityService;
 import com.triphuddle.api.chat.service.ChatEventPublisher;
 import com.triphuddle.api.chat.service.PushNotificationService;
 import com.triphuddle.api.chat.service.TripPlanCopyService;
@@ -28,6 +29,7 @@ public class TripEventListener {
     private final TripPlanCopyService planCopyService;
     private final ChatEventPublisher eventPublisher;
     private final PushNotificationService pushService;
+    private final ActivityService activityService;
 
     /**
      * Record a plan that was created or changed.
@@ -39,6 +41,7 @@ public class TripEventListener {
     public void onPlanChanged(TripPlanChangedEvent event) {
         log.info("Received trip plan changed [planId={}]", event.planId());
         planCopyService.onChanged(event);
+        activityService.onTripCreated(event);
     }
 
     /**
@@ -69,5 +72,6 @@ public class TripEventListener {
             // Pushed from here, so muting the group's chat silences its trip's comments too.
             pushService.notifyTripComment(event);
         }
+        activityService.onTripActivity(event);
     }
 }

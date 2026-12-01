@@ -16,6 +16,7 @@ import com.triphuddle.amqp.group.GroupMembershipUpdatedContract;
 import com.triphuddle.amqp.group.GroupMembershipUpdatedEvent;
 import com.triphuddle.amqp.group.GroupUpdatedContract;
 import com.triphuddle.amqp.group.GroupUpdatedEvent;
+import com.triphuddle.api.chat.service.ActivityService;
 import com.triphuddle.api.chat.service.GroupConversationSyncService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,7 @@ import org.springframework.stereotype.Component;
 public class GroupEventListener {
 
     private final GroupConversationSyncService groupConversationSyncService;
+    private final ActivityService activityService;
 
     /**
      * Create the chat of a new group.
@@ -90,6 +92,7 @@ public class GroupEventListener {
     public void onMembershipCreated(GroupMembershipCreatedEvent event) {
         log.info("Received group membership created [groupId={}, userId={}]", event.groupId(), event.userId());
         groupConversationSyncService.onMemberJoined(event.groupId(), event.userId(), event.role());
+        activityService.onMemberJoined(event);
     }
 
     /**

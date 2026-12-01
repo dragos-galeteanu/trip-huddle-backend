@@ -61,7 +61,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, the activity feed, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
@@ -101,6 +101,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
 - As a traveller, I block someone, mute a chat, or report a message.
+- As a traveller, I follow what happened in my groups and trips in one activity feed.
 - As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
 - As a customer, I open a support ticket and talk to an agent in its chat, then rate the help I got.
 - As a support agent, I claim tickets from a queue ordered by urgency, keep internal notes, and resolve tickets.
@@ -292,6 +293,7 @@ These describe what the current code does.
 - FR-9 Users can block, mute and report. Staff review reports and may remove messages.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
 - FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours.
+- FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -509,7 +511,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
 | `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
-| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
+| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages, activity feed |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
 | `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
@@ -1056,6 +1058,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I see which fellow travellers are viewing the trip with me.
 - As a traveller, my phone tells me of new comments on my group's trip, unless I muted the group's chat.
 - As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
+- As a traveller, I follow what happened in my groups and trips in one feed: itineraries written, days rewritten, votes, comments, people joining.
 
 ## Main flows
 
@@ -1091,6 +1094,7 @@ sequenceDiagram
 - **CHT-10** Presence on a trip reaches only the plan's other travellers (the active members of its group's chat), never across a block. It is not stored, at most one heartbeat per user and trip is passed on every 10 seconds, and it expires 45 seconds after the last.
 - **CHT-11** A new comment on a group's trip is pushed to its travellers in the group's chat, except the author, anyone who muted the chat or blocks the author, and inactive users. A user's own trip pushes nothing.
 - **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
+- **CHT-13** The activity feed holds what happened in a user's groups and trips, for the users who could see it then, and each user reads only their own. A redelivered event adds nothing, a voter's votes on a trip within the same 10 minutes are one entry, entries are kept 90 days, and a deleted user's doings leave every feed.
 
 ---
 
@@ -1100,7 +1104,7 @@ The sections below describe how it works.
 
 ## Data
 
-Conversations, participants, support tickets and their history, blocks and reports are in PostgreSQL (`jobbie_giggle_chat`). Messages are in MongoDB (`jobbie_giggle_chat`, collection `chat_messages`). Users and groups live in their own services; this service keeps their IDs, learned from events.
+Conversations, participants, support tickets and their history, blocks and reports are in PostgreSQL (`jobbie_giggle_chat`). Messages are in MongoDB (`jobbie_giggle_chat`, collection `chat_messages`), and so is the activity feed (collection `activities`). Users and groups live in their own services; this service keeps their IDs, learned from events.
 
 ```mermaid
 erDiagram
@@ -1333,6 +1337,8 @@ sequenceDiagram
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
+| `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
+
 Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
 
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
@@ -1341,6 +1347,24 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
   - One heartbeat per user and trip is passed on every 10 seconds; leaving always goes through. The throttle is per instance, which only lets a little more noise through.
   - Clients stop showing a viewer at `expiresAt` (45 seconds on) unless a newer heartbeat comes. Nothing is stored, so a newcomer sees others within one heartbeat.
 - With `app.chat.broker.relay-enabled=false` an in-memory broker is used instead of RabbitMQ. Events then only reach clients connected to the same instance, so turn it off only for a single instance.
+
+## Activity feed
+
+`GET /api/v1/chats/activity?groupId=&planId=&cursor=&limit=` gives the caller's own entries, newest first by when they happened, optionally only one group's or one plan's. Entries are documents in the MongoDB collection `activities`.
+
+| `type` | From | `params` |
+|---|---|---|
+| `ITINERARY_READY`, `ITINERARY_FAILED` | `ItineraryFinishedEvent`, for its travellers | `planTitle`, and `dayCount` when ready |
+| `DAY_REWRITTEN`, `PROPOSAL_APPLIED`, `COMMENT_CREATED`, `VOTE_CHANGED` | `TripActivityEvent`, for its travellers | the event's, without a comment's text |
+| `TRIP_CREATED` | `TripPlanChangedEvent` with `isCreated`, for the plan's travellers then | `title`, `startDate`, `endDate` |
+| `MEMBER_JOINED` | `GroupMembershipCreatedEvent`, for the group chat's active members, the newcomer included | none |
+
+- **No text is stored:** clients write it in their own language from `type` and `params`, and name people from `actorUserId` through api-user's batch read.
+- **Once per event:** each entry keeps the ID of its event under a unique index, so a redelivered event adds nothing.
+- **Votes collapse:** a voter's votes on one trip within the same 10-minute window (fixed windows from the hour) share one entry, with the latest `params` and a `count`.
+- **Live:** each new entry, and each collapsed one again with the same ID, is sent as `ACTIVITY_CREATED` to its audience.
+- **Retention:** a TTL index removes entries 90 days after they happened.
+- **Privacy:** a deleted user's doings are removed from every feed, and they are taken out of every audience. Someone who leaves a group keeps what they saw and gets nothing new, as with chat history.
 
 ## Huddle AI
 
@@ -1432,10 +1456,11 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
-- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11).
-- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12). `PresenceServiceTest` moves a clock past the 10-second throttle.
+- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
+- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12).
+- `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13).
 
-Each integration test empties the tables and the message collection afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
+Each integration test empties the tables and the message and activity collections afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
 
 ---
 
@@ -4252,8 +4277,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-37, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 97 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
+| Root README, "Software requirements" | FR-1 to FR-38, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 98 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

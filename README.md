@@ -33,7 +33,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, the activity feed, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
@@ -73,6 +73,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
 - As a traveller, I block someone, mute a chat, or report a message.
+- As a traveller, I follow what happened in my groups and trips in one activity feed.
 - As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
 - As a customer, I open a support ticket and talk to an agent in its chat, then rate the help I got.
 - As a support agent, I claim tickets from a queue ordered by urgency, keep internal notes, and resolve tickets.
@@ -264,6 +265,7 @@ These describe what the current code does.
 - FR-9 Users can block, mute and report. Staff review reports and may remove messages.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
 - FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours.
+- FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -481,7 +483,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
 | `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
-| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
+| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages, activity feed |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
 | `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |

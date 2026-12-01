@@ -25,7 +25,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 - api-platform publishes `Currency*` events.
 - `common` has `BaseStorageConfig`, which chat and destination use for buckets.
 - api-chat's `ItineraryEventListener` is the model for every "event → user topic" listener.
-- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 5 took FR-29 to FR-37, USR-9 to USR-11, DST-11 to DST-16, CHT-9 to CHT-12, GRP-6 and CMN-6, so later phases continue from FR-38, CHT-13 and EXP-1.
+- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 6 took FR-29 to FR-38, USR-9 to USR-11, DST-11 to DST-16, CHT-9 to CHT-13, GRP-6 and CMN-6, so Phase 7 continues from FR-39 and EXP-1.
 
 ## Phase 0: product decisions (decided)
 
@@ -334,6 +334,12 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Depends on:** Phase 2. It gains types as Phases 3, 5 and 7 land.
 
+> **Built.** Changes from what follows:
+> - The TTL (90 days) is fixed in the index, not a setting.
+> - Votes collapse in fixed 10-minute windows, not a sliding 10 minutes; each collapsed update is sent again as `ACTIVITY_CREATED` with the same ID.
+> - `MEMBER_JOINED` goes to the group chat's active members, the newcomer included; `TRIP_CREATED` to the plan's travellers when it was made.
+> - A comment's text (`preview`) isn't kept in the feed, so a deleted comment doesn't live on there.
+
 - **The collection:** `activities`, as in the gap document. Create its indexes in `MongoConfig`:
   - the audience/time index;
   - unique `sourceEventId`;
@@ -349,7 +355,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-39.
+- FR-38.
 - CHT-13: own feed only, idempotent, collapsing, retention, deleted users.
 
 **Tests:** an IT per source event; redelivery; the collapsing window; paging; deleted users.
@@ -408,7 +414,7 @@ Follow "Adding a service" in the root README:
 
 **Requirements:**
 
-- FR-38.
+- FR-39.
 - EXP-1: exact splits.
 - EXP-2: per-currency balances, no conversion.
 - EXP-3: who may write.

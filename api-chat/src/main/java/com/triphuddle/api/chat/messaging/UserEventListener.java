@@ -6,6 +6,7 @@ import com.triphuddle.amqp.user.UserDisabledContract;
 import com.triphuddle.amqp.user.UserDisabledEvent;
 import com.triphuddle.amqp.user.UserRegisteredContract;
 import com.triphuddle.amqp.user.UserRegisteredEvent;
+import com.triphuddle.api.chat.service.ActivityService;
 import com.triphuddle.api.chat.service.ChatUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Component;
 public class UserEventListener {
 
     private final ChatUserService chatUserService;
+    private final ActivityService activityService;
 
     /**
      * Record a newly registered user.
@@ -56,5 +58,6 @@ public class UserEventListener {
     public void onUserDeleted(UserDeletedEvent event) {
         log.info("Received user deleted [userId={}]", event.userId());
         chatUserService.delete(event.userId());
+        activityService.forgetUser(event.userId());
     }
 }
