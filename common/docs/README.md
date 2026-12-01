@@ -22,6 +22,7 @@ The shared toolbox the API services are built from, so they all look and behave 
 - **CMN-3** Errors map to 400, 403, 404, 422 or 500, with one body shape.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
+- **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
 
 ---
 
@@ -42,6 +43,16 @@ The sections below describe how it works.
 | `dto`, `filter` | `Paginated`, `PaginationMetaData`, `PaginationFilter`, `CursorPaginated`, `PageCursor`, `CursorPaginationFilter`, `ErrorResponse` |
 | `exception` | `GlobalExceptionHandler` and the shared exceptions |
 | `config` | `FirebaseConfig`, `BaseOpenApiConfig`, `BaseWebSocketConfig`, `BaseStorageConfig`, `StompDestinations`, `StompBrokerProperties`, `StorageBucketProperties` |
+| `picture` | `PictureProcessor` (squares and fitted JPEGs, EXIF orientation applied and dropped), `PictureStorage` (signed upload and download URLs, reading uploads back, storing and deleting), `PictureUploadUrl` |
+
+## Pictures
+
+Used by api-user (profile and cover pictures) and api-group (group pictures). Each service builds its own `PictureStorage` from its bucket settings; without a bucket it refuses uploads and serves nothing.
+
+- **Uploading:** `createUploadUrl` signs a `PUT` for one of `image/jpeg`, `image/png` and `image/webp`, with `x-goog-content-length-range` set to the declared size, so Cloud Storage refuses another type or a larger file. The client sends the returned headers exactly.
+- **Processing:** `readUploaded` checks the original is there, small enough and of a picture type. `PictureProcessor` decodes it (WebP through TwelveMonkeys' `imageio-webp`), refusing more than 50 million pixels before decoding, applies the EXIF orientation, then draws `squares` (a centred crop) or a `fitted` picture as JPEGs at quality 0.85, never larger than the original. Nothing of the original's metadata is written.
+- **Afterwards:** the service deletes the original whether or not it could be drawn, and `deleteAfterCommit` removes the pictures replaced, once the change is saved.
+- **Serving:** `downloadUrl` signs a `GET` for the bucket's `download-url-ttl-minutes`. A picture that can't be signed is left out rather than failing the response.
 
 ## The base types
 

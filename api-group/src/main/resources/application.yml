@@ -32,6 +32,14 @@ spring:
 
 app:
   frontend-url: http://localhost:3000
+  # Group pictures. Leave the bucket empty to run without uploads: upload URLs are then refused.
+  group:
+    pictures:
+      project-id: jobbiegiggle
+      bucket: ${GROUP_PICTURES_BUCKET:}
+      max-size-bytes: 5242880
+      upload-url-ttl-minutes: 15
+      download-url-ttl-minutes: 360
   group-invitation:
     ttl-days: 7
 

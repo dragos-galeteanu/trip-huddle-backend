@@ -15,7 +15,10 @@ import org.mapstruct.MappingTarget;
 @Mapper(componentModel = "spring")
 public interface GroupMapper extends BaseMapper<Group, CreateGroupRequest, UpdateGroupRequest, GroupResponse> {
 
+    // The picture's signed URLs are filled in by GroupPictureService.
     @Override
+    @Mapping(target = "pictureUrl", ignore = true)
+    @Mapping(target = "pictureSizes", ignore = true)
     GroupResponse toResponse(Group group);
 
     @Override

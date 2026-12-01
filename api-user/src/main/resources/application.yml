@@ -42,6 +42,15 @@ app:
   frontend-url: http://localhost:3000
   firebase-role-sync:
     interval-ms: 60000
+  # Profile and cover pictures. Leave the bucket empty to run without uploads: upload URLs are then refused.
+  user:
+    pictures:
+      project-id: jobbiegiggle
+      bucket: ${USER_PICTURES_BUCKET:}
+      # The largest upload, a cover's; a profile picture may have 5 MB.
+      max-size-bytes: 10485760
+      upload-url-ttl-minutes: 15
+      download-url-ttl-minutes: 360
   # The signed-out "forgot password" form: reset emails per address and per IP address in an hour.
   password-reset:
     max-per-email-per-hour: 3

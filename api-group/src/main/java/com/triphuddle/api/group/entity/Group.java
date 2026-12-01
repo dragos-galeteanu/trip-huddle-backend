@@ -28,4 +28,11 @@ public class Group extends BaseJpaEntity {
 
     @Column(name = "created_by_user_id", nullable = false)
     private UUID createdByUserId;
+
+    // The uploaded picture in the bucket, 512 and 128 pixels square, or null without one.
+    @Column(name = "picture_path")
+    private String picturePath;
+
+    @Column(name = "picture_small_path")
+    private String pictureSmallPath;
 }

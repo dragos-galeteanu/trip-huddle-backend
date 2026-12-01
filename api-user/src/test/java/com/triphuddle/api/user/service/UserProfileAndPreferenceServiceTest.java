@@ -15,9 +15,11 @@ import com.triphuddle.api.user.mapper.UserPreferenceMapper;
 import com.triphuddle.api.user.mapper.UserProfileMapper;
 import com.triphuddle.api.user.repository.UserPreferenceRepository;
 import com.triphuddle.api.user.repository.UserProfileRepository;
+import com.triphuddle.common.picture.PictureStorage;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.PaginationFilter;
 import org.bson.types.ObjectId;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,10 +62,17 @@ class UserProfileAndPreferenceServiceTest {
         @Spy
         UserProfileMapper mapper = Mappers.getMapper(UserProfileMapper.class);
 
-        @InjectMocks
         UserProfileService service;
 
         private final User user = UserFixtures.user();
+
+        @BeforeEach
+        void service() {
+            // No bucket, so linked picture URLs are served as they are.
+            ProfilePictureNotifier notifier = new ProfilePictureNotifier(messageProducer);
+            service = new UserProfileService(profiles, mapper, userService, notifier,
+                    new UserPictureService(profiles, mapper, new PictureStorage(null, null), notifier));
+        }
 
         @Test
         void createsTheOnlyProfileOfAUser() {

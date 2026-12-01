@@ -20,6 +20,7 @@ import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.fixtures.UserFixtures;
 import com.triphuddle.api.user.mapper.UserMapper;
 import com.triphuddle.api.user.repository.UserRepository;
+import com.triphuddle.api.user.repository.UserSummaryRow;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.PaginationFilter;
 import com.triphuddle.common.security.UserRole;
@@ -47,6 +48,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -72,6 +74,9 @@ class UserServiceTest {
 
     @Mock
     UserTravelDocumentService travelDocumentService;
+
+    @Mock
+    UserPictureService pictureService;
 
     @Spy
     UserMapper userMapper = Mappers.getMapper(UserMapper.class);
@@ -283,11 +288,14 @@ class UserServiceTest {
             UUID second = UUID.randomUUID();
             UUID missing = UUID.randomUUID();
             given(userRepository.findSummaries(any())).willReturn(List.of(
-                    new UserSummaryResponse(second, "Bo", "B", null),
-                    new UserSummaryResponse(first, "Ana", "A", "https://pic.example/a")));
+                    new UserSummaryRow(second, "Bo", "B", null, "users/x/PROFILE/a-128.jpg"),
+                    new UserSummaryRow(first, "Ana", "A", "https://pic.example/a", null)));
+            given(pictureService.avatarUrl(null, "https://pic.example/a")).willReturn("https://pic.example/a");
+            given(pictureService.avatarUrl("users/x/PROFILE/a-128.jpg", null)).willReturn("https://signed/a-128");
 
             assertThat(userService.findSummaries(List.of(first, missing, second, first)))
-                    .extracting(UserSummaryResponse::id).containsExactly(first, second);
+                    .extracting(UserSummaryResponse::id, UserSummaryResponse::profilePictureUrl)
+                    .containsExactly(tuple(first, "https://pic.example/a"), tuple(second, "https://signed/a-128"));
         }
 
         @Test

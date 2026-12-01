@@ -14,6 +14,7 @@ Groups of people who travel together: who is in each group, who runs it, and the
 - As a group admin, I invite people by email, see who is pending, and cancel an invitation.
 - As an invitee, I accept or reject from the email's links, with or without an account.
 - As a group admin, I promote members to admin, demote or remove them, and rename or delete the group.
+- As a group admin, I give the group a picture, or remove it.
 - As a member, I leave a group.
 - As chat, licenses, payments and destinations, I learn about every change to groups and memberships, so that the group chat, the group's subscription and its trip plans follow.
 
@@ -29,6 +30,7 @@ Groups of people who travel together: who is in each group, who runs it, and the
 - **GRP-3** Invitations can be answered for 7 days. A rejected or canceled address can be invited again.
 - **GRP-4** An accepted invitation becomes a membership only for a verified user with the invited email. Someone signed in with another address is refused.
 - **GRP-5** Every change to a group or membership is published, through fanout exchanges where several services consume it.
+- **GRP-6** Only a group's Admins set its picture, and they, Admin and Support remove it. It is a JPEG or PNG or WebP of at most 5 MB, served as 128 and 512 pixel squares drawn again without its EXIF. A deleted group's picture is deleted.
 
 ---
 
@@ -49,6 +51,8 @@ erDiagram
         string name
         text description
         uuid createdByUserId
+        string picturePath "512 px, in the bucket"
+        string pictureSmallPath "128 px"
     }
     GROUP_MEMBERSHIP {
         uuid id PK
@@ -82,7 +86,7 @@ Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
 
 ## Constraints
 
-A user has one membership per group and an email one pending invitation per group, among rows not deleted; the services check before saving, and these partial indexes stop two requests at once. JPA can't declare a partial index, so the entities only say so in a comment. Flyway's [V1](../src/main/resources/db/migration/V1__create_group_schema.sql) creates the tables with these indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it, and `ddl-auto: validate` doesn't check unique constraints, so run these by hand on it. Creating one fails if duplicates already exist, so run the check query first and settle any rows it returns.
+A user has one membership per group and an email one pending invitation per group, among rows not deleted; the services check before saving, and these partial indexes stop two requests at once. JPA can't declare a partial index, so the entities only say so in a comment. Flyway's [V1](../src/main/resources/db/migration/V1__create_group_schema.sql) creates the tables with these indexes, and [V2](../src/main/resources/db/migration/V2__add_group_picture.sql) adds the picture's paths. A database whose tables existed before the migrations is baselined at `V1`, so it skips it, and `ddl-auto: validate` doesn't check unique constraints, so run these by hand on it. Creating one fails if duplicates already exist, so run the check query first and settle any rows it returns.
 
 ```sql
 -- Check: each should return no rows.
@@ -107,6 +111,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_group_invitation_pending_email
 | `GET /api/v1/groups` | staff |
 | `PUT /api/v1/groups` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/{id}` | Admins of the group |
+| `POST /api/v1/groups/{id}/picture/upload-url {contentType, sizeBytes}` | Admins of the group: `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
+| `PUT /api/v1/groups/{id}/picture {objectPath}` | Admins of the group; answers the group |
+| `DELETE /api/v1/groups/{id}/picture` | Admins of the group, Admin or Support |
 | `GET /api/v1/groups/memberships/group/{groupId}` | members of the group, staff |
 | `POST /api/v1/groups/memberships`, `PUT` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/memberships/{id}` | Admins of the group, or the member themselves (leave) |
@@ -162,11 +169,22 @@ sequenceDiagram
 
 So the membership does not exist the moment `accept` returns; it appears shortly after, or after the invitee verifies their email. Someone signed in with a different email address than the invited one is refused with 403. Linking is safe to repeat: a second delivery of the same message changes nothing.
 
+## Group picture
+
+The picture is uploaded straight to the bucket (`GROUP_PICTURES_BUCKET`) and then set, through common's picture support (see its docs):
+
+1. `upload-url` signs a `PUT` to `groups/<groupId>/uploads/<uuid>` for a JPEG, PNG or WebP file of at most 5 MB.
+2. `PUT .../picture` with that `objectPath` (an upload for another group is refused) draws it again as 128 and 512 pixel squares, without its EXIF, deletes the original and, once saved, the previous squares.
+3. Group responses carry `pictureUrl` (the 512 pixel square) and `pictureSizes` (`"128"`, `"512"`), signed for 6 hours, so clients take fresh ones from each response.
+4. Setting or removing it publishes `GroupUpdatedEvent`, so api-chat sends the group's members `CONVERSATION_UPDATED`, and they refetch the group.
+
+Without a bucket, upload URLs are refused with a 422 and groups have no picture. A deleted group's picture is deleted.
+
 ## Messages
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | Group × Created, Updated, Disabled, Deleted | a group changes; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
+| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
 | publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment` and `api-destination` |
 | publishes | GroupInvitation × Created, Updated, Disabled, Deleted | an invitation changes |
 | publishes | `GroupInvitationAcceptedEvent`, `...RejectedEvent`, `...CanceledEvent` | an invitation is answered or canceled |
@@ -179,5 +197,8 @@ So the membership does not exist the moment `accept` returns; it appears shortly
 |---|---|---|
 | `app.frontend-url` | `http://localhost:3000` | base of the accept and reject links in the email |
 | `app.group-invitation.ttl-days` | `7` | how long an invitation can be answered |
+| `app.group.pictures.bucket` | empty (`GROUP_PICTURES_BUCKET`) | the bucket for group pictures; empty turns uploads off |
+| `app.group.pictures.upload-url-ttl-minutes` | `15` | life of an upload URL |
+| `app.group.pictures.download-url-ttl-minutes` | `360` | life of a picture's URL |
 
 The email links are `{frontend-url}/group-invitations/accept?token=` and `/reject?token=`. They open frontend pages that then `POST` the token, so that a mail scanner following a link changes nothing.

@@ -44,8 +44,8 @@ This repository is the backend: a set of small services behind one API gateway, 
 
 | Area | In short |
 |---|---|
-| **Accounts** | Sign-up with Firebase, email verification, profiles, preferences, and the nationalities and residence permits used for visa checks |
-| **Groups** | Create a group, invite people by email, manage members and admins |
+| **Accounts** | Sign-up with Firebase, email verification, profiles with uploaded pictures, preferences, and the nationalities and residence permits used for visa checks |
+| **Groups** | Create a group with a picture, invite people by email, manage members and admins |
 | **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Support tickets are handled by staff in their own chat |
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
@@ -61,7 +61,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
@@ -90,11 +90,13 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a new visitor, I sign up with my email and verify it, so that I can use TripHuddle and be found by the groups that invite me.
 - As a traveller, I record my nationalities and residence permits once, so that every trip checks my visas for me.
 - As a signed-out user who forgot my password, I type my email address and get a reset link.
+- As a traveller, I upload a profile picture and a cover from my phone, without my photo's location going with them.
 
 **Groups**
 - As a traveller, I create a group for a trip and invite friends by email, even before they have an account.
 - As an invitee, I accept or reject the invitation from the email, and become a member once my account is verified.
 - As a group admin, I promote, demote or remove members; the group always keeps at least one admin.
+- As a group admin, I give the group a picture.
 
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
@@ -255,6 +257,7 @@ These describe what the current code does.
 - FR-4 Staff can disable a user; a user can delete their own account. Other services stop serving them and forget their personal data.
 - FR-29 A signed-out user can ask for a password reset email. The answer never reveals whether the address has an account, and the emails are rate-limited per address and per IP address.
 - FR-30 Signed-in users can read the names and profile pictures of up to 100 users in one call, so clients show members, participants and authors without one request each.
+- FR-36 Users upload a profile picture and a cover, and group admins a group picture, straight to storage. Pictures are served drawn again, without their EXIF, through URLs that expire; staff can remove them.
 
 **Groups**
 - FR-5 Any user can create a group and becomes its first admin. A group always keeps at least one admin.
@@ -477,9 +480,9 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 
 | Service | PostgreSQL | MongoDB |
 |---|---|---|
-| `api-user` | `jobbie_giggle_user`: users, profiles, travel documents | preferences |
+| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
-| `api-group` | `jobbie_giggle_group`: groups, memberships, invitations | none |
+| `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
 | `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
@@ -507,7 +510,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
   - RabbitMQ: `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST`
   - Email: `SMTP_PASSWORD`
   - Google: application default credentials for the Firebase Admin SDK, also used for FCM and for signing storage URLs
-  - Optional: `CHAT_ATTACHMENTS_BUCKET` turns chat attachments on
+  - Optional: `CHAT_ATTACHMENTS_BUCKET` turns chat attachments on, `USER_PICTURES_BUCKET` profile and cover pictures, and `GROUP_PICTURES_BUCKET` group pictures
 - **`api-payment`:** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, without which it does not start, and a Stripe webhook pointing at `/api/v1/payments/webhook` on the gateway. Locally, `docker compose --profile stripe up -d stripe-cli` forwards test events.
 - **`openai`:** `OPENAI_API_KEY`; see its docs.
 
@@ -542,6 +545,7 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
 - As a client showing members, participants or authors, I get the names and pictures of many users in one call.
 - As a user, I edit my profile (bio, country, pictures, social links) and my preferences (language, country, marketing emails).
+- As a user, I upload a profile picture and a cover from my phone, and my photo's location never leaves with it.
 - As a user, I register my phone for push notifications, and unregister it when I sign out.
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on, and I get an email when my group's admin reminds me to.
 - As a user, I delete my account, and other services forget what they kept about me.
@@ -575,6 +579,7 @@ sequenceDiagram
 - **USR-8** Emails about tickets, subscriptions, itineraries and travel documents reminders go only to verified, active users.
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
+- **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
 
 ---
 
@@ -609,6 +614,9 @@ erDiagram
         string countryCode
         string profilePictureUrl
         string coverPictureUrl
+        string profilePicturePath "512 px, in the bucket"
+        string profilePictureSmallPath "128 px"
+        string coverPicturePath "1600 px"
         string xUrl
         string facebookUrl
         string instagramUrl
@@ -624,6 +632,8 @@ erDiagram
 ```
 
 Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
+
+**Pictures:** uploaded pictures are in the bucket (`USER_PICTURES_BUCKET`), and their paths on the profile (Flyway [V3](../src/main/resources/db/migration/V3__add_profile_picture_paths.sql)). A path, when set, is served instead of the URL column beside it, which keeps pictures linked from elsewhere before uploads existed.
 
 **Password reset requests:** each reset email the signed-out form sends, in `user_password_reset_requests` (Flyway [V2](../src/main/resources/db/migration/V2__create_password_reset_requests.sql)), with the SHA-256 of the lower-cased address and of the IP address, never the values themselves. They exist only to count against the hourly limits, and `PasswordResetRequestCleanupJob` deletes them after a day (`app.password-reset.cleanup-cron`, 03:30 daily).
 
@@ -667,6 +677,10 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
 | `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `POST /api/v1/users/me/pictures/upload-url {kind, contentType, sizeBytes}` | the signed-in user, with a profile; `kind` is `PROFILE` or `COVER`. Answers `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
+| `PUT /api/v1/users/me/pictures {kind, objectPath}` | the signed-in user; answers the profile |
+| `DELETE /api/v1/users/me/pictures/{kind}` | the signed-in user |
+| `DELETE /api/v1/users/{id}/pictures/{kind}` | Admin or Support |
 | `GET /api/v1/users/batch?ids=` | any signed-in user; 1 to 100 IDs (422 otherwise). Returns `[{id, firstName, lastName, profilePictureUrl}]` in the order asked, without deleted, disabled or unknown users |
 | `PUT /api/v1/users` | the user themselves, Admin or Support |
 | `DELETE /api/v1/users/{id}/disable` | Admin or Support |
@@ -724,6 +738,17 @@ The gateway lets `POST /api/v1/users/forgot-password` through without a token, a
 
 Two requests at the same moment can both pass the count, so a limit may let one extra through.
 
+## Pictures
+
+A picture is uploaded straight to the bucket and then set, through common's picture support (see its docs):
+
+1. `upload-url` signs a `PUT` to `users/<userId>/<kind>/uploads/<uuid>` for a JPEG, PNG or WebP file: at most 5 MB for a profile picture, 10 MB for a cover. The user needs a profile first.
+2. `PUT /me/pictures` with that `objectPath` (an upload under someone else's path, or for the other kind, is refused) draws it again, without its EXIF, and deletes the original. A profile picture becomes 128 and 512 pixel squares, a cover at most 1600 pixels on its longest side. Once saved, the pictures it replaced are deleted and its linked URL cleared.
+3. Profiles carry `profilePictureUrl` (the 512 pixel square), `profilePictureSizes` (`"128"`, `"512"`) and `coverPictureUrl`, signed for 6 hours, so clients take fresh ones from each response. The batch read gives the 128 pixel square.
+4. Setting or removing one sends `UserProfilePictureUpdatedEvent` and the `PROFILE_PICTURE_UPDATED` email, as changing a linked URL does.
+
+Without a bucket, upload URLs are refused with a 422, so clients hide the control, and linked pictures still show and can be removed. A deleted user's uploaded pictures are deleted once the deletion is saved.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -759,6 +784,9 @@ Two requests at the same moment can both pass the count, so a limit may let one 
 | `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
 | `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
+| `app.user.pictures.bucket` | empty (`USER_PICTURES_BUCKET`) | the bucket for profile and cover pictures; empty turns uploads off |
+| `app.user.pictures.max-size-bytes` | `10485760` | the largest upload, a cover's; a profile picture may have 5 MB |
+| `app.user.pictures.download-url-ttl-minutes` | `360` | life of a picture's URL |
 | `app.password-reset.max-per-email-per-hour` | `3` | reset emails the signed-out form sends one address in an hour |
 | `app.password-reset.max-per-ip-per-hour` | `20` | reset emails one IP address may ask for in an hour |
 | `app.password-reset.cleanup-cron` | `0 30 3 * * *` | when the day-old reset requests are deleted |
@@ -785,6 +813,7 @@ Groups of people who travel together: who is in each group, who runs it, and the
 - As a group admin, I invite people by email, see who is pending, and cancel an invitation.
 - As an invitee, I accept or reject from the email's links, with or without an account.
 - As a group admin, I promote members to admin, demote or remove them, and rename or delete the group.
+- As a group admin, I give the group a picture, or remove it.
 - As a member, I leave a group.
 - As chat, licenses, payments and destinations, I learn about every change to groups and memberships, so that the group chat, the group's subscription and its trip plans follow.
 
@@ -800,6 +829,7 @@ Groups of people who travel together: who is in each group, who runs it, and the
 - **GRP-3** Invitations can be answered for 7 days. A rejected or canceled address can be invited again.
 - **GRP-4** An accepted invitation becomes a membership only for a verified user with the invited email. Someone signed in with another address is refused.
 - **GRP-5** Every change to a group or membership is published, through fanout exchanges where several services consume it.
+- **GRP-6** Only a group's Admins set its picture, and they, Admin and Support remove it. It is a JPEG or PNG or WebP of at most 5 MB, served as 128 and 512 pixel squares drawn again without its EXIF. A deleted group's picture is deleted.
 
 ---
 
@@ -820,6 +850,8 @@ erDiagram
         string name
         text description
         uuid createdByUserId
+        string picturePath "512 px, in the bucket"
+        string pictureSmallPath "128 px"
     }
     GROUP_MEMBERSHIP {
         uuid id PK
@@ -853,7 +885,7 @@ Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
 
 ## Constraints
 
-A user has one membership per group and an email one pending invitation per group, among rows not deleted; the services check before saving, and these partial indexes stop two requests at once. JPA can't declare a partial index, so the entities only say so in a comment. Flyway's [V1](../src/main/resources/db/migration/V1__create_group_schema.sql) creates the tables with these indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it, and `ddl-auto: validate` doesn't check unique constraints, so run these by hand on it. Creating one fails if duplicates already exist, so run the check query first and settle any rows it returns.
+A user has one membership per group and an email one pending invitation per group, among rows not deleted; the services check before saving, and these partial indexes stop two requests at once. JPA can't declare a partial index, so the entities only say so in a comment. Flyway's [V1](../src/main/resources/db/migration/V1__create_group_schema.sql) creates the tables with these indexes, and [V2](../src/main/resources/db/migration/V2__add_group_picture.sql) adds the picture's paths. A database whose tables existed before the migrations is baselined at `V1`, so it skips it, and `ddl-auto: validate` doesn't check unique constraints, so run these by hand on it. Creating one fails if duplicates already exist, so run the check query first and settle any rows it returns.
 
 ```sql
 -- Check: each should return no rows.
@@ -878,6 +910,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_group_invitation_pending_email
 | `GET /api/v1/groups` | staff |
 | `PUT /api/v1/groups` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/{id}` | Admins of the group |
+| `POST /api/v1/groups/{id}/picture/upload-url {contentType, sizeBytes}` | Admins of the group: `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
+| `PUT /api/v1/groups/{id}/picture {objectPath}` | Admins of the group; answers the group |
+| `DELETE /api/v1/groups/{id}/picture` | Admins of the group, Admin or Support |
 | `GET /api/v1/groups/memberships/group/{groupId}` | members of the group, staff |
 | `POST /api/v1/groups/memberships`, `PUT` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/memberships/{id}` | Admins of the group, or the member themselves (leave) |
@@ -933,11 +968,22 @@ sequenceDiagram
 
 So the membership does not exist the moment `accept` returns; it appears shortly after, or after the invitee verifies their email. Someone signed in with a different email address than the invited one is refused with 403. Linking is safe to repeat: a second delivery of the same message changes nothing.
 
+## Group picture
+
+The picture is uploaded straight to the bucket (`GROUP_PICTURES_BUCKET`) and then set, through common's picture support (see its docs):
+
+1. `upload-url` signs a `PUT` to `groups/<groupId>/uploads/<uuid>` for a JPEG, PNG or WebP file of at most 5 MB.
+2. `PUT .../picture` with that `objectPath` (an upload for another group is refused) draws it again as 128 and 512 pixel squares, without its EXIF, deletes the original and, once saved, the previous squares.
+3. Group responses carry `pictureUrl` (the 512 pixel square) and `pictureSizes` (`"128"`, `"512"`), signed for 6 hours, so clients take fresh ones from each response.
+4. Setting or removing it publishes `GroupUpdatedEvent`, so api-chat sends the group's members `CONVERSATION_UPDATED`, and they refetch the group.
+
+Without a bucket, upload URLs are refused with a 422 and groups have no picture. A deleted group's picture is deleted.
+
 ## Messages
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | Group × Created, Updated, Disabled, Deleted | a group changes; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
+| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
 | publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment` and `api-destination` |
 | publishes | GroupInvitation × Created, Updated, Disabled, Deleted | an invitation changes |
 | publishes | `GroupInvitationAcceptedEvent`, `...RejectedEvent`, `...CanceledEvent` | an invitation is answered or canceled |
@@ -950,6 +996,9 @@ So the membership does not exist the moment `accept` returns; it appears shortly
 |---|---|---|
 | `app.frontend-url` | `http://localhost:3000` | base of the accept and reject links in the email |
 | `app.group-invitation.ttl-days` | `7` | how long an invitation can be answered |
+| `app.group.pictures.bucket` | empty (`GROUP_PICTURES_BUCKET`) | the bucket for group pictures; empty turns uploads off |
+| `app.group.pictures.upload-url-ttl-minutes` | `15` | life of an upload URL |
+| `app.group.pictures.download-url-ttl-minutes` | `360` | life of a picture's URL |
 
 The email links are `{frontend-url}/group-invitations/accept?token=` and `/reject?token=`. They open frontend pages that then `POST` the token, so that a mail scanner following a link changes nothing.
 
@@ -3186,6 +3235,7 @@ The shared toolbox the API services are built from, so they all look and behave 
 - **CMN-3** Errors map to 400, 403, 404, 422 or 500, with one body shape.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
+- **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
 
 ---
 
@@ -3206,6 +3256,16 @@ The sections below describe how it works.
 | `dto`, `filter` | `Paginated`, `PaginationMetaData`, `PaginationFilter`, `CursorPaginated`, `PageCursor`, `CursorPaginationFilter`, `ErrorResponse` |
 | `exception` | `GlobalExceptionHandler` and the shared exceptions |
 | `config` | `FirebaseConfig`, `BaseOpenApiConfig`, `BaseWebSocketConfig`, `BaseStorageConfig`, `StompDestinations`, `StompBrokerProperties`, `StorageBucketProperties` |
+| `picture` | `PictureProcessor` (squares and fitted JPEGs, EXIF orientation applied and dropped), `PictureStorage` (signed upload and download URLs, reading uploads back, storing and deleting), `PictureUploadUrl` |
+
+## Pictures
+
+Used by api-user (profile and cover pictures) and api-group (group pictures). Each service builds its own `PictureStorage` from its bucket settings; without a bucket it refuses uploads and serves nothing.
+
+- **Uploading:** `createUploadUrl` signs a `PUT` for one of `image/jpeg`, `image/png` and `image/webp`, with `x-goog-content-length-range` set to the declared size, so Cloud Storage refuses another type or a larger file. The client sends the returned headers exactly.
+- **Processing:** `readUploaded` checks the original is there, small enough and of a picture type. `PictureProcessor` decodes it (WebP through TwelveMonkeys' `imageio-webp`), refusing more than 50 million pixels before decoding, applies the EXIF orientation, then draws `squares` (a centred crop) or a `fitted` picture as JPEGs at quality 0.85, never larger than the original. Nothing of the original's metadata is written.
+- **Afterwards:** the service deletes the original whether or not it could be drawn, and `deleteAfterCommit` removes the pictures replaced, once the change is saved.
+- **Serving:** `downloadUrl` signs a `GET` for the bucket's `download-url-ttl-minutes`. A picture that can't be signed is left out rather than failing the response.
 
 ## The base types
 
@@ -4110,8 +4170,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-35, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 92 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-5, DST-1 to DST-15, … |
+| Root README, "Software requirements" | FR-1 to FR-36, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 95 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-5, DST-1 to DST-15, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

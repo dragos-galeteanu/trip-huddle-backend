@@ -48,6 +48,7 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
     private final GroupMapper groupMapper;
     private final GroupMembershipService groupMembershipService;
     private final RabbitMQMessageProducer messageProducer;
+    private final GroupPictureService pictureService;
 
     @Override
     public GroupResponse create(CreateGroupRequest createGroupRequest) {
@@ -69,7 +70,7 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
 
         // The creator is the group's first Admin, so the group is never without one.
         groupMembershipService.create(new CreateGroupMembershipRequest(saved.getId(), userId, GroupRole.ADMIN));
-        return groupMapper.toResponse(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -82,14 +83,14 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
     @Override
     @Transactional(readOnly = true)
     public GroupResponse getById(UUID id) {
-        return groupMapper.toResponse(getEntityById(id));
+        return toResponse(getEntityById(id));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Paginated<GroupResponse> getAll(PaginationFilter filter) {
         Page<Group> groupPage = groupRepository.findAllByDeletedAtIsNull(filter.toPageable());
-        return Paginated.of(groupPage, groupMapper::toResponseList);
+        return Paginated.of(groupPage, groups -> groups.stream().map(this::toResponse).toList());
     }
 
     /**
@@ -106,7 +107,7 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
                 .findByUserIdAndDeletedAtIsNullAndDisabledAtIsNullAndGroupDeletedAtIsNull(userId, filter.toPageable());
         return Paginated.of(membershipPage, memberships -> memberships.stream()
                 .map(GroupMembership::getGroup)
-                .map(groupMapper::toResponse)
+                .map(this::toResponse)
                 .toList());
     }
 
@@ -124,7 +125,7 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
                 GroupUpdatedContract.GROUP_UPDATED_QUEUE_NAME
         );
         log.info("Event to publish after commit for group update [groupId={}]", saved.getId());
-        return groupMapper.toResponse(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -139,13 +140,14 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
         // Once, to the fanout exchange; each consuming service has its own queue bound to it.
         messageProducer.publishAfterCommit(event, GroupDisabledContract.GROUP_DISABLED_EXCHANGE_NAME, "");
         log.info("Event to publish after commit for group disabling [groupId={}]", saved.getId());
-        return groupMapper.toResponse(saved);
+        return toResponse(saved);
     }
 
     @Override
     public GroupResponse delete(UUID id) {
         Group group = getEntityById(id);
         group.setDeletedAt(Instant.now());
+        pictureService.deleteForGroup(group);
 
         Group saved = groupRepository.saveAndFlush(group);
         log.info("Group deleted [id={}]", saved.getId());
@@ -154,6 +156,11 @@ public class GroupService implements BaseJpaService<Group, CreateGroupRequest, U
         // Once, to the fanout exchange; each consuming service has its own queue bound to it.
         messageProducer.publishAfterCommit(event, GroupDeletedContract.GROUP_DELETED_EXCHANGE_NAME, "");
         log.info("Event to publish after commit for group deletion [groupId={}]", saved.getId());
-        return groupMapper.toResponse(saved);
+        return toResponse(saved);
+    }
+
+    // The picture is served from the bucket, through signed URLs.
+    private GroupResponse toResponse(Group group) {
+        return pictureService.withPicture(groupMapper.toResponse(group), group);
     }
 }

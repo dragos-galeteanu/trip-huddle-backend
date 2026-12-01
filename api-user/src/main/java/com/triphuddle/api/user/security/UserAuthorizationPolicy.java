@@ -39,6 +39,26 @@ public class UserAuthorizationPolicy implements BaseAuthorizationPolicy<Register
         return isAuthenticated(authentication);
     }
 
+    /**
+     * Any signed-in user manages their own pictures.
+     *
+     * @param authentication the caller
+     * @return true if the caller is signed in
+     */
+    public boolean canManageOwnPictures(Authentication authentication) {
+        return isAuthenticated(authentication);
+    }
+
+    /**
+     * Admin and Support remove anyone's pictures, for moderation.
+     *
+     * @param authentication the caller
+     * @return true for Admin and Support
+     */
+    public boolean canModeratePictures(Authentication authentication) {
+        return isAdminOrSupport(authentication);
+    }
+
     @Override
     public boolean canUpdate(Authentication authentication, UpdateUserRequest updateUserRequest) {
         return isAdminOrSupport(authentication) || isCurrentUser(authentication, updateUserRequest.getId());

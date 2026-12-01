@@ -1,5 +1,7 @@
 package com.triphuddle.api.group;
 
+import com.triphuddle.api.group.config.GroupPictureProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import com.triphuddle.amqp.RabbitMQConfig;
 import com.triphuddle.amqp.RabbitMQMessageProducer;
 import com.triphuddle.common.exception.GlobalExceptionHandler;
@@ -17,6 +19,7 @@ import org.springframework.context.annotation.Import;
  */
 @SpringBootApplication(exclude = {MongoAutoConfiguration.class, MongoDataAutoConfiguration.class})
 @EnableDiscoveryClient
+@EnableConfigurationProperties(GroupPictureProperties.class)
 @Import({
         GlobalExceptionHandler.class,
         RabbitMQConfig.class,

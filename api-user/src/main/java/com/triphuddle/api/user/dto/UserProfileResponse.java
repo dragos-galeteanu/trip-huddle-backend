@@ -1,6 +1,7 @@
 package com.triphuddle.api.user.dto;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -20,6 +21,7 @@ import java.util.UUID;
  * @param updatedAt when the user profile was last updated
  * @param disabledAt when the user profile was disabled, or null if it is enabled
  * @param deletedAt when the user profile was deleted, or null if it was not
+ * @param profilePictureSizes the uploaded profile picture by size in pixels ("128", "512"), empty otherwise
  */
 public record UserProfileResponse(
         UUID id,
@@ -35,6 +37,7 @@ public record UserProfileResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant disabledAt,
-        Instant deletedAt
+        Instant deletedAt,
+        Map<String, String> profilePictureSizes
 ) {
 }

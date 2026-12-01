@@ -59,6 +59,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
     private final FirebaseUserService firebaseUserService;
     private final RabbitMQMessageProducer messageProducer;
     private final UserTravelDocumentService travelDocumentService;
+    private final UserPictureService pictureService;
 
     static final int MAX_SUMMARIES = 100;
 
@@ -207,7 +208,9 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
         }
 
         Map<UUID, UserSummaryResponse> found = new HashMap<>();
-        userRepository.findSummaries(distinct).forEach(summary -> found.put(summary.id(), summary));
+        userRepository.findSummaries(distinct).forEach(row -> found.put(row.id(), new UserSummaryResponse(row.id(),
+                row.firstName(), row.lastName(), pictureService.avatarUrl(row.profilePictureSmallPath(),
+                row.profilePictureUrl()))));
         return distinct.stream().map(found::get).filter(Objects::nonNull).toList();
     }
 
@@ -325,6 +328,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
         User saved = userRepository.saveAndFlush(user);
         log.info("User deleted [id={}]", saved.getId());
         travelDocumentService.deleteForUser(saved.getId());
+        pictureService.deleteForUser(saved.getId());
 
         UserDeletedEvent event = new UserDeletedEvent(saved.getId());
         // Once, to the fanout exchange; each consuming service has its own queue bound to it.

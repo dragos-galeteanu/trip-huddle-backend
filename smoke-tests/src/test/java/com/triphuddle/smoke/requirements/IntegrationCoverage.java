@@ -37,6 +37,11 @@ final class IntegrationCoverage {
     void cmn5() {
     }
 
+    @Requirement("CMN-6")
+    @CoveredBy({"common:PictureProcessorTest", "common:ExifOrientationTest", "common:PictureStorageTest"})
+    void cmn6() {
+    }
+
     @Requirement("MQ-1")
     @CoveredBy({"amqp:MessageSerializationTest", "amqp:RabbitMQConfigTest"})
     void mq1() {
@@ -127,6 +132,11 @@ final class IntegrationCoverage {
     void usr10() {
     }
 
+    @Requirement({"FR-36", "USR-11"})
+    @CoveredBy({"api-user:PicturesIT", "api-user:PicturesWithoutBucketIT"})
+    void usr11() {
+    }
+
     @Requirement("GRP-1")
     @CoveredBy({"api-group:GroupApiIT", "api-group:GroupMembershipServiceTest"})
     void grp1() {
@@ -150,6 +160,11 @@ final class IntegrationCoverage {
     @Requirement("GRP-5")
     @CoveredBy({"api-group:GroupApiIT", "api-group:GroupMembershipApiIT"})
     void grp5() {
+    }
+
+    @Requirement("GRP-6")
+    @CoveredBy({"api-group:GroupPicturesIT"})
+    void grp6() {
     }
 
     @Requirement("LIC-1")

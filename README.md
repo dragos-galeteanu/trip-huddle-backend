@@ -16,8 +16,8 @@ This repository is the backend: a set of small services behind one API gateway, 
 
 | Area | In short |
 |---|---|
-| **Accounts** | Sign-up with Firebase, email verification, profiles, preferences, and the nationalities and residence permits used for visa checks |
-| **Groups** | Create a group, invite people by email, manage members and admins |
+| **Accounts** | Sign-up with Firebase, email verification, profiles with uploaded pictures, preferences, and the nationalities and residence permits used for visa checks |
+| **Groups** | Create a group with a picture, invite people by email, manage members and admins |
 | **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Support tickets are handled by staff in their own chat |
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
@@ -33,7 +33,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
@@ -62,11 +62,13 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a new visitor, I sign up with my email and verify it, so that I can use TripHuddle and be found by the groups that invite me.
 - As a traveller, I record my nationalities and residence permits once, so that every trip checks my visas for me.
 - As a signed-out user who forgot my password, I type my email address and get a reset link.
+- As a traveller, I upload a profile picture and a cover from my phone, without my photo's location going with them.
 
 **Groups**
 - As a traveller, I create a group for a trip and invite friends by email, even before they have an account.
 - As an invitee, I accept or reject the invitation from the email, and become a member once my account is verified.
 - As a group admin, I promote, demote or remove members; the group always keeps at least one admin.
+- As a group admin, I give the group a picture.
 
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
@@ -227,6 +229,7 @@ These describe what the current code does.
 - FR-4 Staff can disable a user; a user can delete their own account. Other services stop serving them and forget their personal data.
 - FR-29 A signed-out user can ask for a password reset email. The answer never reveals whether the address has an account, and the emails are rate-limited per address and per IP address.
 - FR-30 Signed-in users can read the names and profile pictures of up to 100 users in one call, so clients show members, participants and authors without one request each.
+- FR-36 Users upload a profile picture and a cover, and group admins a group picture, straight to storage. Pictures are served drawn again, without their EXIF, through URLs that expire; staff can remove them.
 
 **Groups**
 - FR-5 Any user can create a group and becomes its first admin. A group always keeps at least one admin.
@@ -449,9 +452,9 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 
 | Service | PostgreSQL | MongoDB |
 |---|---|---|
-| `api-user` | `jobbie_giggle_user`: users, profiles, travel documents | preferences |
+| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
-| `api-group` | `jobbie_giggle_group`: groups, memberships, invitations | none |
+| `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
 | `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
@@ -479,7 +482,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
   - RabbitMQ: `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST`
   - Email: `SMTP_PASSWORD`
   - Google: application default credentials for the Firebase Admin SDK, also used for FCM and for signing storage URLs
-  - Optional: `CHAT_ATTACHMENTS_BUCKET` turns chat attachments on
+  - Optional: `CHAT_ATTACHMENTS_BUCKET` turns chat attachments on, `USER_PICTURES_BUCKET` profile and cover pictures, and `GROUP_PICTURES_BUCKET` group pictures
 - **`api-payment`:** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, without which it does not start, and a Stripe webhook pointing at `/api/v1/payments/webhook` on the gateway. Locally, `docker compose --profile stripe up -d stripe-cli` forwards test events.
 - **`openai`:** `OPENAI_API_KEY`; see its docs.
 

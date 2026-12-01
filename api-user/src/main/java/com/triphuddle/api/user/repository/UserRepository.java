@@ -1,6 +1,5 @@
 package com.triphuddle.api.user.repository;
 
-import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.common.repository.BaseJpaRepository;
 import org.springframework.data.domain.Pageable;
@@ -76,8 +75,9 @@ public interface UserRepository extends BaseJpaRepository<User, UUID> {
      * @return the users found, in no particular order
      */
     @Query("""
-            select new com.triphuddle.api.user.dto.UserSummaryResponse(u.id, u.firstName, u.lastName, p.profilePictureUrl)
+            select new com.triphuddle.api.user.repository.UserSummaryRow(u.id, u.firstName, u.lastName,
+                p.profilePictureUrl, p.profilePictureSmallPath)
             from User u left join UserProfile p on p.user = u and p.deletedAt is null
             where u.id in :ids and u.deletedAt is null and u.disabledAt is null""")
-    List<UserSummaryResponse> findSummaries(@Param("ids") Collection<UUID> ids);
+    List<UserSummaryRow> findSummaries(@Param("ids") Collection<UUID> ids);
 }

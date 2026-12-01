@@ -17,6 +17,7 @@ import com.triphuddle.api.group.entity.Group;
 import com.triphuddle.api.group.entity.GroupRole;
 import com.triphuddle.api.group.fixtures.GroupFixtures;
 import com.triphuddle.api.group.mapper.GroupMapper;
+import com.triphuddle.common.picture.PictureStorage;
 import com.triphuddle.api.group.repository.GroupMembershipRepository;
 import com.triphuddle.api.group.repository.GroupRepository;
 import com.triphuddle.common.dto.Paginated;
@@ -64,6 +65,11 @@ class GroupServiceTest {
 
     @Spy
     GroupMapper groupMapper = Mappers.getMapper(GroupMapper.class);
+
+    // No bucket: a group has no picture to sign or delete.
+    @Spy
+    GroupPictureService pictureService = new GroupPictureService(null, Mappers.getMapper(GroupMapper.class),
+            new PictureStorage(null, null), null);
 
     @InjectMocks
     GroupService groupService;

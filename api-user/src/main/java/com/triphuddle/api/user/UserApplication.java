@@ -1,6 +1,7 @@
 package com.triphuddle.api.user;
 
 import com.triphuddle.api.user.config.PasswordResetProperties;
+import com.triphuddle.api.user.config.UserPictureProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import com.triphuddle.amqp.RabbitMQConfig;
 import com.triphuddle.amqp.RabbitMQMessageProducer;
@@ -19,7 +20,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableDiscoveryClient
 @EnableScheduling
-@EnableConfigurationProperties(PasswordResetProperties.class)
+@EnableConfigurationProperties({PasswordResetProperties.class, UserPictureProperties.class})
 @Import({
         GlobalExceptionHandler.class,
         FirebaseConfig.class,

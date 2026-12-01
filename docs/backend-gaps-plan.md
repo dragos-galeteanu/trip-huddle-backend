@@ -25,7 +25,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 - api-platform publishes `Currency*` events.
 - `common` has `BaseStorageConfig`, which chat and destination use for buckets.
 - api-chat's `ItineraryEventListener` is the model for every "event → user topic" listener.
-- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 3 took FR-29 to FR-35, USR-9 and USR-10, DST-11 to DST-15 and CHT-9 to CHT-11, so later phases continue from FR-36 and DST-16.
+- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 4 took FR-29 to FR-36, USR-9 to USR-11, DST-11 to DST-15, CHT-9 to CHT-11, GRP-6 and CMN-6, so later phases continue from FR-37 and DST-16.
 
 ## Phase 0: product decisions (decided)
 
@@ -197,6 +197,12 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **When:** this is independent of Phases 2 and 3, so it can be built in parallel with them by another person.
 
+> **Built.** Changes from what follows:
+> - No Thumbnailator: the JDK draws the pictures, and TwelveMonkeys' `imageio-webp` (in `common`) only reads WebP. Everything is written as JPEG. The EXIF orientation is applied before it is dropped, so phone photos stay upright, and pictures over 50 million pixels are refused before decoding.
+> - `PictureUploads` and `SignedPictureUrls` are one class, `PictureStorage`, which also deletes replaced pictures after commit.
+> - The profile keeps three path columns (`profile_picture_path`, `profile_picture_small_path`, `cover_picture_path`) rather than a JSONB of sizes. A user needs a profile before uploading, and setting an upload clears the linked URL.
+> - `GroupUpdatedEvent` is unchanged: setting or removing the picture publishes it again, and api-chat already answers with `CONVERSATION_UPDATED`, so clients refetch the group.
+
 ### 4a. Shared, in `common`
 
 - **`PictureProcessor`:** add Thumbnailator (plus `imageio-webp` for WebP input) to `common`'s pom.
@@ -218,7 +224,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 - **Responses:** group responses gain `pictureUrl` (signed) and `pictureSizes`.
 - **Events:** `GroupUpdatedEvent` gains `hasPicture`, so api-chat can tell clients to refresh the group's conversation header.
 - **Removal:** `GroupDeletedEvent` handling deletes the objects after commit.
-- **Requirements:** GRP-n (the next free ID in api-group's README): only group admins set the picture; EXIF stripped; staff moderation.
+- **Requirements:** GRP-6: only group admins set the picture; EXIF stripped; staff moderation.
 
 ### 4c. Profile and cover pictures (api-user)
 
@@ -237,7 +243,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-39, USR-11: types and sizes, EXIF stripped, owner-only paths, staff moderation.
+- FR-36, USR-11 (and CMN-6 for the shared processing): types and sizes, EXIF stripped, owner-only paths, staff moderation.
 
 **Tests:**
 
@@ -305,7 +311,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-36.
+- FR-37.
 - CHT-12: group chats only, one pending per conversation, the rate limit, context limited to recent group messages, the timeout.
 - DST-16: the license and budget checks, only known places, no itinerary quota, stale proposals refused, expiry.
 
@@ -334,7 +340,7 @@ Votes and comments are two pull requests on the same base: they share the "follo
 
 **Requirements:**
 
-- FR-38.
+- FR-39.
 - CHT-13: own feed only, idempotent, collapsing, retention, deleted users.
 
 **Tests:** an IT per source event; redelivery; the collapsing window; paging; deleted users.
@@ -393,7 +399,7 @@ Follow "Adding a service" in the root README:
 
 **Requirements:**
 
-- FR-37.
+- FR-38.
 - EXP-1: exact splits.
 - EXP-2: per-currency balances, no conversion.
 - EXP-3: who may write.

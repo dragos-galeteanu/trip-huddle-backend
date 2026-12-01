@@ -16,6 +16,7 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
 - As a client showing members, participants or authors, I get the names and pictures of many users in one call.
 - As a user, I edit my profile (bio, country, pictures, social links) and my preferences (language, country, marketing emails).
+- As a user, I upload a profile picture and a cover from my phone, and my photo's location never leaves with it.
 - As a user, I register my phone for push notifications, and unregister it when I sign out.
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on, and I get an email when my group's admin reminds me to.
 - As a user, I delete my account, and other services forget what they kept about me.
@@ -49,6 +50,7 @@ sequenceDiagram
 - **USR-8** Emails about tickets, subscriptions, itineraries and travel documents reminders go only to verified, active users.
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
+- **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
 
 ---
 
@@ -83,6 +85,9 @@ erDiagram
         string countryCode
         string profilePictureUrl
         string coverPictureUrl
+        string profilePicturePath "512 px, in the bucket"
+        string profilePictureSmallPath "128 px"
+        string coverPicturePath "1600 px"
         string xUrl
         string facebookUrl
         string instagramUrl
@@ -98,6 +103,8 @@ erDiagram
 ```
 
 Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
+
+**Pictures:** uploaded pictures are in the bucket (`USER_PICTURES_BUCKET`), and their paths on the profile (Flyway [V3](../src/main/resources/db/migration/V3__add_profile_picture_paths.sql)). A path, when set, is served instead of the URL column beside it, which keeps pictures linked from elsewhere before uploads existed.
 
 **Password reset requests:** each reset email the signed-out form sends, in `user_password_reset_requests` (Flyway [V2](../src/main/resources/db/migration/V2__create_password_reset_requests.sql)), with the SHA-256 of the lower-cased address and of the IP address, never the values themselves. They exist only to count against the hourly limits, and `PasswordResetRequestCleanupJob` deletes them after a day (`app.password-reset.cleanup-cron`, 03:30 daily).
 
@@ -141,6 +148,10 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
 | `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `POST /api/v1/users/me/pictures/upload-url {kind, contentType, sizeBytes}` | the signed-in user, with a profile; `kind` is `PROFILE` or `COVER`. Answers `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
+| `PUT /api/v1/users/me/pictures {kind, objectPath}` | the signed-in user; answers the profile |
+| `DELETE /api/v1/users/me/pictures/{kind}` | the signed-in user |
+| `DELETE /api/v1/users/{id}/pictures/{kind}` | Admin or Support |
 | `GET /api/v1/users/batch?ids=` | any signed-in user; 1 to 100 IDs (422 otherwise). Returns `[{id, firstName, lastName, profilePictureUrl}]` in the order asked, without deleted, disabled or unknown users |
 | `PUT /api/v1/users` | the user themselves, Admin or Support |
 | `DELETE /api/v1/users/{id}/disable` | Admin or Support |
@@ -198,6 +209,17 @@ The gateway lets `POST /api/v1/users/forgot-password` through without a token, a
 
 Two requests at the same moment can both pass the count, so a limit may let one extra through.
 
+## Pictures
+
+A picture is uploaded straight to the bucket and then set, through common's picture support (see its docs):
+
+1. `upload-url` signs a `PUT` to `users/<userId>/<kind>/uploads/<uuid>` for a JPEG, PNG or WebP file: at most 5 MB for a profile picture, 10 MB for a cover. The user needs a profile first.
+2. `PUT /me/pictures` with that `objectPath` (an upload under someone else's path, or for the other kind, is refused) draws it again, without its EXIF, and deletes the original. A profile picture becomes 128 and 512 pixel squares, a cover at most 1600 pixels on its longest side. Once saved, the pictures it replaced are deleted and its linked URL cleared.
+3. Profiles carry `profilePictureUrl` (the 512 pixel square), `profilePictureSizes` (`"128"`, `"512"`) and `coverPictureUrl`, signed for 6 hours, so clients take fresh ones from each response. The batch read gives the 128 pixel square.
+4. Setting or removing one sends `UserProfilePictureUpdatedEvent` and the `PROFILE_PICTURE_UPDATED` email, as changing a linked URL does.
+
+Without a bucket, upload URLs are refused with a 422, so clients hide the control, and linked pictures still show and can be removed. A deleted user's uploaded pictures are deleted once the deletion is saved.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -233,6 +255,9 @@ Two requests at the same moment can both pass the count, so a limit may let one 
 | `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
 | `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
+| `app.user.pictures.bucket` | empty (`USER_PICTURES_BUCKET`) | the bucket for profile and cover pictures; empty turns uploads off |
+| `app.user.pictures.max-size-bytes` | `10485760` | the largest upload, a cover's; a profile picture may have 5 MB |
+| `app.user.pictures.download-url-ttl-minutes` | `360` | life of a picture's URL |
 | `app.password-reset.max-per-email-per-hour` | `3` | reset emails the signed-out form sends one address in an hour |
 | `app.password-reset.max-per-ip-per-hour` | `20` | reset emails one IP address may ask for in an hour |
 | `app.password-reset.cleanup-cron` | `0 30 3 * * *` | when the day-old reset requests are deleted |

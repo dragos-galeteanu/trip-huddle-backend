@@ -1,6 +1,7 @@
 package com.triphuddle.api.group.dto;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -14,6 +15,8 @@ import java.util.UUID;
  * @param updatedAt when the group was last updated
  * @param disabledAt when the group was disabled, or null if it is enabled
  * @param deletedAt when the group was deleted, or null if it was not
+ * @param pictureUrl the group's picture, 512 pixels square, or null without one
+ * @param pictureSizes the picture by size in pixels ("128", "512"), empty without one
  */
 public record GroupResponse(
         UUID id,
@@ -23,6 +26,8 @@ public record GroupResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant disabledAt,
-        Instant deletedAt
+        Instant deletedAt,
+        String pictureUrl,
+        Map<String, String> pictureSizes
 ) {
 }

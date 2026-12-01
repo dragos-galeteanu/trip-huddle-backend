@@ -48,6 +48,28 @@ public class GroupAuthorizationPolicy implements BaseAuthorizationPolicy<CreateG
         return isAdminOrSupport(authentication) || groupAccess.isGroupAdmin(authentication, updateGroupRequest.getId());
     }
 
+    /**
+     * Check if the user may set the group's picture: its Admins.
+     *
+     * @param authentication the authentication object
+     * @param id the ID of the group
+     * @return true for an Admin of the group
+     */
+    public boolean canManagePicture(Authentication authentication, UUID id) {
+        return groupAccess.isGroupAdmin(authentication, id);
+    }
+
+    /**
+     * Check if the user may remove the group's picture: its Admins, and Admin and Support for moderation.
+     *
+     * @param authentication the authentication object
+     * @param id the ID of the group
+     * @return true for them
+     */
+    public boolean canRemovePicture(Authentication authentication, UUID id) {
+        return isAdminOrSupport(authentication) || groupAccess.isGroupAdmin(authentication, id);
+    }
+
     @Override
     public boolean canDelete(Authentication authentication, UUID id) {
         return groupAccess.isGroupAdmin(authentication, id);

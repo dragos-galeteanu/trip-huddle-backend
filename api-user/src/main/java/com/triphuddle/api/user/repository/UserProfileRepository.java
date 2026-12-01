@@ -31,4 +31,12 @@ public interface UserProfileRepository extends BaseJpaRepository<UserProfile, UU
      * @return true if the user has a profile, false otherwise
      */
     boolean existsByUserId(UUID userId);
+
+    /**
+     * Find a user's profile.
+     *
+     * @param userId the user
+     * @return the profile, or empty if they have none
+     */
+    Optional<UserProfile> findByUserIdAndDeletedAtIsNull(UUID userId);
 }

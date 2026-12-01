@@ -35,6 +35,16 @@ public class UserProfile extends BaseJpaEntity {
     @Column
     private String coverPictureUrl;
 
+    // Uploaded pictures, as stored in the bucket; when set they are served instead of the URLs above.
+    @Column(name = "profile_picture_path")
+    private String profilePicturePath;
+
+    @Column(name = "profile_picture_small_path")
+    private String profilePictureSmallPath;
+
+    @Column(name = "cover_picture_path")
+    private String coverPicturePath;
+
     @Column
     private String xUrl;
 

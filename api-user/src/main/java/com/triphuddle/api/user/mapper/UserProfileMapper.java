@@ -18,6 +18,7 @@ public interface UserProfileMapper extends BaseMapper<UserProfile, CreateUserPro
     @Override
     @Mapping(target = "xUrl", expression = "java(userProfile.getXUrl())")
     @Mapping(target = "userId", source = "user.id")
+    @Mapping(target = "profilePictureSizes", ignore = true)
     UserProfileResponse toResponse(UserProfile userProfile);
 
     @Override
