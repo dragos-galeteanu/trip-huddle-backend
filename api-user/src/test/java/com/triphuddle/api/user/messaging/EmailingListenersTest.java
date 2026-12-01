@@ -6,6 +6,7 @@ import com.triphuddle.amqp.chat.SupportTicketRepliedEvent;
 import com.triphuddle.amqp.chat.SupportTicketStatusChangedEvent;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
 import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedEvent;
+import com.triphuddle.amqp.expense.ExpenseReminderRequestedEvent;
 import com.triphuddle.amqp.group.GroupInvitationAcceptedEvent;
 import com.triphuddle.amqp.license.LicenseSubscriptionActivatedEvent;
 import com.triphuddle.amqp.license.LicenseSubscriptionCanceledEvent;
@@ -41,7 +42,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 /**
- * USR-8: emails go only to verified, active users (travel documents reminders included); and USR-3's matching of
+ * USR-8: emails go only to verified, active users (travel documents and expense reminders included); and USR-3's matching of
  * invitations to verified users.
  */
 class EmailingListenersTest {
@@ -154,6 +155,48 @@ class EmailingListenersTest {
 
         @Test
         void sendsNothingToAnUnverifiedOrUnknownTraveller() {
+            givenActive(unverified);
+
+            listener.onReminderRequested(reminder(unverified.getId()));
+            listener.onReminderRequested(reminder(UUID.randomUUID()));
+
+            then(producer).shouldHaveNoInteractions();
+        }
+    }
+
+    @Nested
+    class ExpenseReminders {
+
+        private final ExpenseReminderListener listener = new ExpenseReminderListener(users, producer);
+        private final User creditor = UserFixtures.verifiedUser();
+
+        ExpenseReminders() {
+            ReflectionTestUtils.setField(listener, "frontendUrl", "https://app.example");
+        }
+
+        private ExpenseReminderRequestedEvent reminder(UUID toUserId) {
+            return new ExpenseReminderRequestedEvent(UUID.randomUUID(), "Lisbon", creditor.getId(), toUserId, 8450,
+                    "EUR", "84.50 EUR");
+        }
+
+        @Test
+        void emailsAVerifiedDebtorWhoIsOwedAndHowMuch() {
+            givenActive(verified);
+            givenActive(creditor);
+            ExpenseReminderRequestedEvent event = reminder(verified.getId());
+
+            listener.onReminderRequested(event);
+
+            SendEmailRequest email = sentEmail();
+            assertThat(email.type()).isEqualTo(NotificationEmailType.EXPENSE_REMINDER);
+            assertThat(email.recipientEmail()).isEqualTo(verified.getEmail());
+            assertThat(email.templateData()).containsEntry("amount", "84.50 EUR")
+                    .containsEntry("creditorName", creditor.getFirstName()).containsEntry("planTitle", "Lisbon")
+                    .containsEntry("expensesUrl", "https://app.example/trips/" + event.planId() + "/expenses");
+        }
+
+        @Test
+        void sendsNothingToAnUnverifiedOrUnknownDebtor() {
             givenActive(unverified);
 
             listener.onReminderRequested(reminder(unverified.getId()));

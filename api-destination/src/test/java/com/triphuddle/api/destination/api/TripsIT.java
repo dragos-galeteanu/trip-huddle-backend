@@ -406,6 +406,24 @@ class TripsIT extends TripApiSupport {
         }
 
         @Test
+        void an_admin_republishes_every_live_plan_as_a_change_for_a_new_consumer() throws Exception {
+            UUID kept = plan(traveller, planRequest(2));
+            UUID deleted = plan(traveller, planRequest(2));
+            call(delete(PLANS + "/" + deleted), Caller.CUSTOMER, traveller);
+            published.reset();
+
+            call(post(PLANS + "/replay"), Caller.SUPPORT, UUID.randomUUID()).andExpect(status().isForbidden());
+            JsonNode replayed = body(call(post(PLANS + "/replay"), Caller.ADMIN, UUID.randomUUID())
+                    .andExpect(status().isOk()));
+
+            List<TripPlanChangedEvent> changes = sent(TripPlanChangedEvent.class,
+                    TripPlanChangedContract.TRIP_PLAN_CHANGED_EXCHANGE_NAME);
+            assertThat(replayed.get("published").asInt()).isEqualTo(changes.size());
+            assertThat(changes).extracting(TripPlanChangedEvent::planId).contains(kept).doesNotContain(deleted);
+            assertThat(changes).noneMatch(TripPlanChangedEvent::isCreated);
+        }
+
+        @Test
         void a_users_own_plan_has_only_them_as_traveller_and_no_group() throws Exception {
             plan(traveller, planRequest(2));
 
@@ -424,7 +442,8 @@ class TripsIT extends TripApiSupport {
             UUID id = idOf(generate(plan, traveller));
             answer(lastRequested(), itineraryAnswer(2));
             List<String> items = new ArrayList<>();
-            itinerary(id, traveller).get("days").get(0).get("items").forEach(item -> items.add(item.get("id").asText()));
+            itinerary(id, traveller).get("days").get(0).get("items")
+                    .forEach(item -> items.add(item.get("id").asText()));
             published.reset();
 
             call(put(ITINERARIES + "/" + id + "/days/1/order"), Caller.CUSTOMER, traveller, items.subList(0, 1))

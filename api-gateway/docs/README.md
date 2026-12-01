@@ -60,6 +60,7 @@ The sections below describe how it works.
 | `/api/v1/licenses/**` | `api-license` | circuit breaker, 60s time limit |
 | `/api/v1/payments/**` | `api-payment` | circuit breaker, 60s time limit; includes the Stripe webhook |
 | `/api/v1/destinations/**` | `api-destination` | circuit breaker, 60s time limit |
+| `/api/v1/expenses/**` | `api-expense` | circuit breaker, 60s time limit |
 | `/ws/chats/**` | `api-chat`, as WebSocket (`lb:ws://`) | no circuit breaker or time limit: they would cut every socket |
 | `/api-user/v3/api-docs` | `api-user` `/api-docs` | OpenAPI document |
 | `/api-platform/v3/api-docs` | `api-platform` `/api-docs` | OpenAPI document |
@@ -68,6 +69,7 @@ The sections below describe how it works.
 | `/api-license/v3/api-docs` | `api-license` `/api-docs` | OpenAPI document |
 | `/api-payment/v3/api-docs` | `api-payment` `/api-docs` | OpenAPI document |
 | `/api-destination/v3/api-docs` | `api-destination` `/api-docs` | OpenAPI document |
+| `/api-expense/v3/api-docs` | `api-expense` `/api-docs` | OpenAPI document |
 
 When a service does not answer, the circuit breaker forwards to `/fallback`, which answers 503 Service Unavailable, so clients retry later rather than take it for a missing resource.
 
@@ -81,6 +83,7 @@ flowchart LR
     GW -->|/api/v1/licenses/**| L[api-license :8085]
     GW -->|/api/v1/payments/**| PA[api-payment :8086]
     GW -->|/api/v1/destinations/**| D[api-destination :8087]
+    GW -->|/api/v1/expenses/**| X[api-expense :8089]
     GW -.->|look up instances| E[eureka-server :8761]
 ```
 

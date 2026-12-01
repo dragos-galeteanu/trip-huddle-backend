@@ -111,6 +111,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_group_invitation_pending_email
 | `GET /api/v1/groups` | staff |
 | `PUT /api/v1/groups` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/{id}` | Admins of the group |
+| `POST /api/v1/groups/memberships/replay` | Admin: publishes every active membership of a live group again as `GroupMembershipUpdatedEvent`, for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers upsert updates by membership ID, so for them nothing is new |
 | `POST /api/v1/groups/{id}/picture/upload-url {contentType, sizeBytes}` | Admins of the group: `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
 | `PUT /api/v1/groups/{id}/picture {objectPath}` | Admins of the group; answers the group |
 | `DELETE /api/v1/groups/{id}/picture` | Admins of the group, Admin or Support |
@@ -184,8 +185,8 @@ Without a bucket, upload URLs are refused with a 422 and groups have no picture.
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
-| publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment` and `api-destination` |
+| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense` |
+| publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense` |
 | publishes | GroupInvitation × Created, Updated, Disabled, Deleted | an invitation changes |
 | publishes | `GroupInvitationAcceptedEvent`, `...RejectedEvent`, `...CanceledEvent` | an invitation is answered or canceled |
 | publishes | `SendEmailRequest(GROUP_INVITATION)` | an invitation is created |

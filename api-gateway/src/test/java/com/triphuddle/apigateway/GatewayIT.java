@@ -38,7 +38,7 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 class GatewayIT {
 
     static final List<String> SERVICES = List.of("API-USER", "API-GROUP", "API-CHAT", "API-LICENSE", "API-PAYMENT",
-            "API-PLATFORM");
+            "API-PLATFORM", "API-EXPENSE");
     // api-destination is down in these tests: a port nothing listens on.
     static final int DEAD_PORT;
     static final HttpServer BACKEND;
@@ -114,12 +114,13 @@ class GatewayIT {
         void each_services_paths_reach_it_unchanged() {
             for (String path : List.of("/api/v1/users/me", "/api/v1/groups/1",
                     "/api/v1/chats/conversations", "/api/v1/licenses/mine", "/api/v1/payments/invoices",
-                    "/api/v1/platform/feature")) {
+                    "/api/v1/platform/feature", "/api/v1/expenses/me/summary")) {
                 signedIn(HttpMethod.GET, path).expectStatus().isOk();
             }
 
-            assertThat(RECEIVED).containsExactly("GET /api/v1/users/me", "GET /api/v1/groups/1", "GET /api/v1/chats/conversations", "GET /api/v1/licenses/mine",
-                    "GET /api/v1/payments/invoices", "GET /api/v1/platform/feature");
+            assertThat(RECEIVED).containsExactly("GET /api/v1/users/me", "GET /api/v1/groups/1",
+                    "GET /api/v1/chats/conversations", "GET /api/v1/licenses/mine", "GET /api/v1/payments/invoices",
+                    "GET /api/v1/platform/feature", "GET /api/v1/expenses/me/summary");
         }
 
         @Test

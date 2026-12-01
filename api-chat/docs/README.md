@@ -22,6 +22,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I see which fellow travellers are viewing the trip with me.
 - As a traveller, my phone tells me of new comments on my group's trip, unless I muted the group's chat.
 - As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
+- As a traveller, I see my trip's expenses change live, and my phone tells me of a new one unless I muted the group's chat.
 - As a traveller, I follow what happened in my groups and trips in one feed: itineraries written, days rewritten, votes, comments, people joining.
 
 ## Main flows
@@ -59,6 +60,7 @@ sequenceDiagram
 - **CHT-11** A new comment on a group's trip is pushed to its travellers in the group's chat, except the author, anyone who muted the chat or blocks the author, and inactive users. A user's own trip pushes nothing.
 - **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
 - **CHT-13** The activity feed holds what happened in a user's groups and trips, for the users who could see it then, and each user reads only their own. A redelivered event adds nothing, a voter's votes on a trip within the same 10 minutes are one entry, entries are kept 90 days, and a deleted user's doings leave every feed.
+- **CHT-14** A change to a trip's expenses reaches its travellers' topics only, a new expense on a group's trip is pushed with the same exclusions as a trip comment, and new expenses and settlements enter the activity feed.
 
 ---
 
@@ -301,6 +303,7 @@ sequenceDiagram
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
+| `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 
 Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
@@ -321,6 +324,7 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
 | `ITINERARY_READY`, `ITINERARY_FAILED` | `ItineraryFinishedEvent`, for its travellers | `planTitle`, and `dayCount` when ready |
 | `DAY_REWRITTEN`, `PROPOSAL_APPLIED`, `COMMENT_CREATED`, `VOTE_CHANGED` | `TripActivityEvent`, for its travellers | the event's, without a comment's text |
 | `TRIP_CREATED` | `TripPlanChangedEvent` with `isCreated`, for the plan's travellers then | `title`, `startDate`, `endDate` |
+| `EXPENSE_ADDED`, `SETTLEMENT_RECORDED` | `ExpenseChangedEvent`, for the trip's travellers | `title` (expenses), `amountMinor`, `currency` |
 | `MEMBER_JOINED` | `GroupMembershipCreatedEvent`, for the group chat's active members, the newcomer included | none |
 
 - **No text is stored:** clients write it in their own language from `type` and `params`, and name people from `actorUserId` through api-user's batch read.
@@ -365,6 +369,8 @@ sequenceDiagram
 
 For each new message, the service publishes a `SendPushRequest` to the notification service. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
 
+**New expenses** (`ExpenseChangedEvent` of type `EXPENSE_CREATED`) are pushed the same way as comments, below, with the title "New expense" and the body "Dinner: 84.50 EUR".
+
 **Comments on trips:** for a `TripActivityEvent` of type `COMMENT_CREATED` on a group's trip, the push goes to the travellers who are active in the group's chat, with the same exclusions: the author, anyone who muted the group's chat, anyone who blocks the author, and inactive users. Its title is the plan's title, its body the comment's first 140 characters, and its `data` has `type` `TRIP_COMMENT` with `planId`, `itineraryId`, `itemId` and `commentId`. api-destination leaves this push to this service so the group chat's mute silences its trip too.
 
 ## Messages
@@ -382,10 +388,11 @@ For each new message, the service publishes a `SendPushRequest` to the notificat
 | consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
 | consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, and pushes new comments on a group's trip |
 | consumes | `AssistantRepliedEvent` | on `destination.assistant.replied.queue`; fills in Huddle AI's message |
+| consumes | `ExpenseChangedEvent` | on `expense.changed.chat.queue`; sends `EXPENSES_UPDATED` to the travellers' sockets, pushes new expenses on a group's trip, and records feed entries |
 | publishes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, when someone asks Huddle AI |
 | publishes | `ChatMessageSentEvent`, `ChatMessageEditedEvent`, `ChatMessageDeletedEvent` | a message is sent, edited or deleted |
 | publishes | `ChatMessageReportedEvent` | a message is reported |
-| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment on a group's trip, should reach phones |
+| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment or expense on a group's trip, should reach phones |
 | publishes | `SupportTicketCreatedEvent` | a support ticket is opened |
 | publishes | `SupportTicketStatusChangedEvent` | a support ticket moves to another status |
 | publishes | `SupportTicketRepliedEvent` | staff reply to the customer after the customer last wrote |
@@ -423,5 +430,6 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
 - `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12).
 - `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13).
+- `ExpenseEventsIT`: expense changes to travellers, the push for a new expense and who it skips, and the feed entries (CHT-14).
 
 Each integration test empties the tables and the message and activity collections afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.

@@ -15,6 +15,7 @@ public class UserExchanges {
             UserDeletedContract.USER_DELETED_EXCHANGE_NAME, List.of(
                     UserDeletedContract.USER_DELETED_QUEUE_NAME,
                     UserDeletedContract.USER_DELETED_PAYMENT_QUEUE_NAME,
-                    UserDeletedContract.USER_DELETED_DESTINATION_QUEUE_NAME)
+                    UserDeletedContract.USER_DELETED_DESTINATION_QUEUE_NAME,
+                    UserDeletedContract.USER_DELETED_EXPENSE_QUEUE_NAME)
     );
 }

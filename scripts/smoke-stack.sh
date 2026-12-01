@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$ROOT/target/smoke-stack"
-SERVICES=(api-platform api-user api-group api-license api-chat api-destination notification openai)
+SERVICES=(api-platform api-user api-group api-license api-chat api-destination api-expense notification openai)
 # api-payment refuses to start without Stripe keys, so it joins only when test-mode keys are given.
 if [[ -n "${STRIPE_SECRET_KEY:-}" && -n "${STRIPE_WEBHOOK_SECRET:-}" ]]; then
     SERVICES+=(api-payment)

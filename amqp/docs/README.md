@@ -82,9 +82,10 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `user` | `UserEmailVerifiedEvent` | `api-user` | `api-group` |
 | `user` | `UserMatchedToGroupInvitationEvent` | `api-user` | `api-group` |
 | `platform` | Country × Created, Disabled, Deleted (3) | `api-platform` | `api-destination` |
-| `platform` | Currency, Language × Created, Disabled, Deleted (6) | `api-platform` | nobody yet |
-| `group` | Group × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`; Disabled and Deleted through fanout exchanges to `api-license`, `api-payment` and `api-destination` too |
-| `group` | GroupMembership × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`, `api-license`, `api-payment` and `api-destination`, through fanout exchanges |
+| `platform` | Currency × Created, Disabled, Deleted (3), through fanout exchanges | `api-platform` | `api-expense` |
+| `platform` | Language × Created, Disabled, Deleted (3) | `api-platform` | nobody yet |
+| `group` | Group × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`; Disabled and Deleted through fanout exchanges to `api-license`, `api-payment`, `api-destination` and `api-expense` too |
+| `group` | GroupMembership × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense`, through fanout exchanges |
 | `group` | GroupInvitation × Created, Updated, Disabled, Deleted, Rejected, Canceled (6) | `api-group` | nobody yet |
 | `group` | `GroupInvitationAcceptedEvent` | `api-group` | `api-user` |
 | `chat` | ChatMessage × Sent, Edited, Deleted, Disabled, Reported (5) | `api-chat` | nobody yet |
@@ -103,10 +104,12 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
 | `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
+| `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
 | `chat` | `AssistantRequestedEvent`: a question to Huddle AI from a group's chat, with the chat's recent messages | `api-chat` | `api-destination` |
 | `destination` | `AssistantRepliedEvent`: Huddle AI's answer, READY, FAILED or UNAVAILABLE, with any proposal's ID and summary | `api-destination` | `api-chat` |
 | `destination` | `TravelDocumentsReminderRequestedEvent`: a group admin's reminder to a traveller to enter their travel documents | `api-destination` | `api-user` (email) |
-| `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY` and `TRAVEL_DOCUMENTS_REMINDER` | `api-destination`, `api-user`, `api-chat` | `notification` |
+| `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY`, `TRAVEL_DOCUMENTS_REMINDER` and `EXPENSE_REMINDER` | `api-destination`, `api-user`, `api-chat`, `api-expense` | `notification` |
 
 Messages on a queue with no consumer stay there until one is added.
 

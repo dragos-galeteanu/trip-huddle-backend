@@ -2,6 +2,7 @@ package com.triphuddle.api.chat.service;
 
 import com.triphuddle.amqp.RabbitMQMessageProducer;
 import com.triphuddle.amqp.destination.TripActivityEvent;
+import com.triphuddle.amqp.expense.ExpenseChangedEvent;
 import com.triphuddle.amqp.notification.NotificationPushContract;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.api.chat.entity.ChatMessage;
@@ -16,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,33 +100,7 @@ public class PushNotificationService {
      * @param event the comment's activity
      */
     public void notifyTripComment(TripActivityEvent event) {
-        if (event.groupId() == null || event.actorUserId() == null) {
-            return;
-        }
-        Optional<Conversation> conversation = conversationRepository.findByGroupId(event.groupId());
-        if (conversation.isEmpty()) {
-            return;
-        }
-        Instant now = Instant.now();
-        Set<UUID> travellers = Set.copyOf(event.travellerUserIds());
-        List<UUID> candidates = participantRepository.findByConversationIdAndLeftAtIsNull(conversation.get().getId())
-                .stream()
-                .filter(participant -> travellers.contains(participant.getUserId()))
-                .filter(participant -> !participant.getUserId().equals(event.actorUserId()))
-                .filter(participant -> !participant.isMutedAt(now))
-                .map(ConversationParticipant::getUserId)
-                .toList();
-        if (candidates.isEmpty()) {
-            return;
-        }
-        Set<UUID> blockers = userBlockRepository
-                .findByBlockedIdAndBlockerIdInAndDeletedAtIsNull(event.actorUserId(), candidates).stream()
-                .map(UserBlock::getBlockerId)
-                .collect(Collectors.toSet());
-        Set<UUID> inactive = chatUserService.findInactive(candidates);
-        List<UUID> recipients = candidates.stream()
-                .filter(userId -> !blockers.contains(userId) && !inactive.contains(userId))
-                .toList();
+        List<UUID> recipients = groupTravellersToBuzz(event.groupId(), event.travellerUserIds(), event.actorUserId());
         if (recipients.isEmpty()) {
             return;
         }
@@ -174,5 +151,67 @@ public class PushNotificationService {
                 NotificationPushContract.PUSH_QUEUE_NAME);
         log.info("Push requested for Huddle AI reply [messageId={}, recipients={}]", message.getId(),
                 recipients.size());
+    }
+
+    /**
+     * Push a new expense on a group's trip to its travellers in the group's chat, with the same exclusions as a trip
+     * comment's.
+     *
+     * @param event the expense's change
+     */
+    public void notifyNewExpense(ExpenseChangedEvent event) {
+        List<UUID> recipients = groupTravellersToBuzz(event.groupId(), event.travellerUserIds(), event.actorUserId());
+        if (recipients.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = Map.of("type", "EXPENSE_CREATED", "planId", event.planId().toString(),
+                "expenseId", String.valueOf(event.targetId()));
+        messageProducer.publishAfterCommit(new SendPushRequest(recipients, "New expense",
+                "%s: %s".formatted(event.title(), money(event.amountMinor(), event.currency())), data), "",
+                NotificationPushContract.PUSH_QUEUE_NAME);
+        log.info("Push requested for a new expense [expenseId={}, recipients={}]", event.targetId(),
+                recipients.size());
+    }
+
+    // The travellers of a group's trip who are active in its chat, but the actor, those who muted the chat, block the
+    // actor, or are inactive. A user's own trip, or one without an actor, has nobody to buzz.
+    private List<UUID> groupTravellersToBuzz(UUID groupId, List<UUID> travellerUserIds, UUID actorUserId) {
+        if (groupId == null || actorUserId == null) {
+            return List.of();
+        }
+        Optional<Conversation> conversation = conversationRepository.findByGroupId(groupId);
+        if (conversation.isEmpty()) {
+            return List.of();
+        }
+        Instant now = Instant.now();
+        Set<UUID> travellers = Set.copyOf(travellerUserIds);
+        List<UUID> candidates = participantRepository.findByConversationIdAndLeftAtIsNull(conversation.get().getId())
+                .stream()
+                .filter(participant -> travellers.contains(participant.getUserId()))
+                .filter(participant -> !participant.getUserId().equals(actorUserId))
+                .filter(participant -> !participant.isMutedAt(now))
+                .map(ConversationParticipant::getUserId)
+                .toList();
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> blockers = userBlockRepository
+                .findByBlockedIdAndBlockerIdInAndDeletedAtIsNull(actorUserId, candidates).stream()
+                .map(UserBlock::getBlockerId)
+                .collect(Collectors.toSet());
+        Set<UUID> inactive = chatUserService.findInactive(candidates);
+        return candidates.stream().filter(userId -> !blockers.contains(userId) && !inactive.contains(userId))
+                .toList();
+    }
+
+    // "84.50 EUR": the amount with its currency's own decimals, two when the JDK doesn't know it.
+    static String money(long amountMinor, String currency) {
+        int digits;
+        try {
+            digits = Math.max(0, Currency.getInstance(currency).getDefaultFractionDigits());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            digits = 2;
+        }
+        return BigDecimal.valueOf(amountMinor, digits).toPlainString() + " " + currency;
     }
 }

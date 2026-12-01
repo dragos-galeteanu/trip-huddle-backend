@@ -25,10 +25,12 @@ import com.triphuddle.common.service.BaseJpaService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -40,6 +42,8 @@ import java.util.UUID;
 @Slf4j
 public class GroupMembershipService implements BaseJpaService<GroupMembership, CreateGroupMembershipRequest,
         UpdateGroupMembershipRequest, GroupMembershipResponse> {
+
+    static final int REPLAY_BATCH = 500;
 
     private final GroupMembershipRepository groupMembershipRepository;
     private final GroupRepository groupRepository;
@@ -189,6 +193,31 @@ public class GroupMembershipService implements BaseJpaService<GroupMembership, C
         if (activeAdmins <= 1) {
             throw new IllegalStateException(
                     "Group with id=%s must keep at least one Admin; promote another member first".formatted(groupId));
+        }
+    }
+
+    /**
+     * Publish every active membership again, as an update, for a service that started keeping a copy after they
+     * were made. Every consumer upserts updates by membership ID, so the others see nothing new.
+     *
+     * @return how many were published
+     */
+    @Transactional(readOnly = true)
+    public int replayActive() {
+        int published = 0;
+        for (int page = 0; ; page++) {
+            List<GroupMembership> batch = groupMembershipRepository.findActiveForReplay(PageRequest.of(page,
+                    REPLAY_BATCH));
+            for (GroupMembership membership : batch) {
+                messageProducer.publish(new GroupMembershipUpdatedEvent(membership.getId(),
+                                membership.getGroup().getId(), membership.getUserId(), membership.getRole().name()),
+                        GroupMembershipUpdatedContract.GROUP_MEMBERSHIP_UPDATED_EXCHANGE_NAME, "");
+                published++;
+            }
+            if (batch.size() < REPLAY_BATCH) {
+                log.info("Group memberships replayed [count={}]", published);
+                return published;
+            }
         }
     }
 }

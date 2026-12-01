@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -33,6 +34,17 @@ public class GroupMembershipController extends BaseJpaController<GroupMembership
     @Override
     protected BaseJpaService<GroupMembership, CreateGroupMembershipRequest, UpdateGroupMembershipRequest, GroupMembershipResponse> getService() {
         return groupMembershipService;
+    }
+
+    /**
+     * Publish every active membership again, for a service that started keeping a copy after they were made.
+     *
+     * @return how many were published
+     */
+    @PostMapping("/replay")
+    @PreAuthorize("@GroupMembershipPolicy.canReplay(authentication)")
+    public ResponseEntity<Map<String, Integer>> replay() {
+        return ResponseEntity.ok(Map.of("published", groupMembershipService.replayActive()));
     }
 
     @Override

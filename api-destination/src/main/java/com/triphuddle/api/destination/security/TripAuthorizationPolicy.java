@@ -219,6 +219,16 @@ public class TripAuthorizationPolicy implements BaseAuthorizationPolicy<TripPlan
                 .map(proposal -> canUse(authentication, proposal.getPlanId())).orElse(false);
     }
 
+    /**
+     * Check if the user may republish every plan: Admin only.
+     *
+     * @param authentication the authentication object
+     * @return true for Admin
+     */
+    public boolean canReplay(Authentication authentication) {
+        return isAdmin(authentication);
+    }
+
     private Optional<ItineraryComment> liveComment(UUID commentId) {
         return commentId == null ? Optional.empty() : commentRepository.findByIdAndDeletedAtIsNull(commentId);
     }

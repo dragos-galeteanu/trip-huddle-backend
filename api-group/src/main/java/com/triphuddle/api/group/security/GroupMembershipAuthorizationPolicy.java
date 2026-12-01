@@ -72,4 +72,14 @@ public class GroupMembershipAuthorizationPolicy
                 .map(groupMembership -> groupMembership.getGroup().getId())
                 .orElse(null);
     }
+
+    /**
+     * Check if the user may republish every membership: Admin only.
+     *
+     * @param authentication the authentication object
+     * @return true for Admin
+     */
+    public boolean canReplay(Authentication authentication) {
+        return isAdmin(authentication);
+    }
 }

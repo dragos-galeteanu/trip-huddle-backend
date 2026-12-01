@@ -134,6 +134,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
 | `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
+| `POST /trip-plans/replay` | Admin: publishes every live plan again as `TripPlanChangedEvent` (not created), for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers keep the latest change, so for them nothing is new |
 | `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
 | `POST /trip-plans/{id}/visas/reminders {userId}` | an admin of the plan's group; answers `202`, or `429` within 24 hours of the last reminder |
 
@@ -369,7 +370,7 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 | publishes | `AiEmbeddingRequestedEvent` | `ai.embedding.requested.queue`, once its transaction commits |
 | consumes | `AiEmbeddingCompletedEvent` | `ai.embedding.completed.destination.queue` |
 | publishes | `ItineraryFinishedEvent` | `destination.itinerary.finished.exchange` (api-chat, api-user), once its transaction commits |
-| publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat), once their transaction commits |
+| publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat, api-expense), once their transaction commits |
 | publishes | `TripActivityEvent` | `destination.trip.activity.exchange` (api-chat), once its transaction commits |
 | publishes | `TravelDocumentsReminderRequestedEvent` | `destination.travel-documents.reminder.requested.queue` (api-user), once its transaction commits |
 | publishes | `SendPushRequest` | `notification.push.queue`, to whoever asked for the itinerary, and to a traveller reminded to enter their documents |

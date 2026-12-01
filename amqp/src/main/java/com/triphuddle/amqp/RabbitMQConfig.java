@@ -4,12 +4,15 @@ import com.triphuddle.amqp.ai.AiQueues;
 import com.triphuddle.amqp.chat.ChatQueues;
 import com.triphuddle.amqp.destination.DestinationExchanges;
 import com.triphuddle.amqp.destination.DestinationQueues;
+import com.triphuddle.amqp.expense.ExpenseExchanges;
+import com.triphuddle.amqp.expense.ExpenseQueues;
 import com.triphuddle.amqp.group.GroupExchanges;
 import com.triphuddle.amqp.group.GroupQueues;
 import com.triphuddle.amqp.license.LicenseExchanges;
 import com.triphuddle.amqp.license.LicenseQueues;
 import com.triphuddle.amqp.notification.NotificationQueues;
 import com.triphuddle.amqp.payment.PaymentQueues;
+import com.triphuddle.amqp.platform.PlatformExchanges;
 import com.triphuddle.amqp.platform.PlatformQueues;
 import com.triphuddle.amqp.user.UserExchanges;
 import com.triphuddle.amqp.user.UserQueues;
@@ -61,7 +64,8 @@ public class RabbitMQConfig {
                     LicenseQueues.QUEUE_NAMES,
                     PaymentQueues.QUEUE_NAMES,
                     AiQueues.QUEUE_NAMES,
-                    DestinationQueues.QUEUE_NAMES
+                    DestinationQueues.QUEUE_NAMES,
+                    ExpenseQueues.QUEUE_NAMES
             )
             .flatMap(List::stream)
             .toList();
@@ -71,7 +75,9 @@ public class RabbitMQConfig {
                     GroupExchanges.BINDINGS,
                     UserExchanges.BINDINGS,
                     LicenseExchanges.BINDINGS,
-                    DestinationExchanges.BINDINGS
+                    DestinationExchanges.BINDINGS,
+                    PlatformExchanges.BINDINGS,
+                    ExpenseExchanges.BINDINGS
             )
             .flatMap(bindings -> bindings.entrySet().stream())
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));

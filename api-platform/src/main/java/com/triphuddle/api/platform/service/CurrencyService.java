@@ -55,8 +55,9 @@ public class CurrencyService implements BaseJpaService<Currency, CreateCurrencyR
 
         messageProducer.publishAfterCommit(
                 new CurrencyCreatedEvent(saved.getId(), saved.getCode()),
-                "",
-                CurrencyCreatedContract.CURRENCY_CREATED_QUEUE_NAME
+                // Once, to the fanout exchange; each consuming service has its own queue bound to it.
+                CurrencyCreatedContract.CURRENCY_CREATED_EXCHANGE_NAME,
+                ""
         );
         log.info("Event to publish after commit for currency creation [currencyId={}]", saved.getId());
         return currencyMapper.toResponse(saved);
@@ -108,8 +109,9 @@ public class CurrencyService implements BaseJpaService<Currency, CreateCurrencyR
 
         messageProducer.publishAfterCommit(
                 new CurrencyDisabledEvent(saved.getId(), saved.getCode()),
-                "",
-                CurrencyDisabledContract.CURRENCY_DISABLED_QUEUE_NAME
+                // Once, to the fanout exchange; each consuming service has its own queue bound to it.
+                CurrencyDisabledContract.CURRENCY_DISABLED_EXCHANGE_NAME,
+                ""
         );
         log.info("Event to publish after commit for currency disabling [currencyId={}]", saved.getId());
         return currencyMapper.toResponse(saved);
@@ -125,8 +127,9 @@ public class CurrencyService implements BaseJpaService<Currency, CreateCurrencyR
 
         messageProducer.publishAfterCommit(
                 new CurrencyDeletedEvent(saved.getId(), saved.getCode()),
-                "",
-                CurrencyDeletedContract.CURRENCY_DELETED_QUEUE_NAME
+                // Once, to the fanout exchange; each consuming service has its own queue bound to it.
+                CurrencyDeletedContract.CURRENCY_DELETED_EXCHANGE_NAME,
+                ""
         );
         log.info("Event to publish after commit for currency deletion [currencyId={}]", saved.getId());
         return currencyMapper.toResponse(saved);

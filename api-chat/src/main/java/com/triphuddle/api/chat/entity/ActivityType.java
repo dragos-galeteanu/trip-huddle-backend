@@ -20,5 +20,9 @@ public enum ActivityType {
     // Someone joined the group; no params.
     MEMBER_JOINED,
     // A trip plan was created; params: title, startDate, endDate.
-    TRIP_CREATED
+    TRIP_CREATED,
+    // An expense was recorded; params: title, amountMinor, currency.
+    EXPENSE_ADDED,
+    // A settlement was recorded; params: amountMinor, currency.
+    SETTLEMENT_RECORDED
 }

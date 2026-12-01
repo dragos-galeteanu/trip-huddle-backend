@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -31,4 +32,13 @@ public interface TripPlanRepository extends BaseJpaRepository<TripPlan, UUID> {
             """)
     Page<TripPlan> findForOwner(@Param("ownerType") LicenseTarget ownerType, @Param("ownerId") UUID ownerId,
                                 Pageable pageable);
+
+    /**
+     * Find a page of every live plan, for replaying them.
+     *
+     * @param pageable the page
+     * @return the plans
+     */
+    @Query("select p from TripPlan p where p.deletedAt is null order by p.id")
+    List<TripPlan> findLiveForReplay(Pageable pageable);
 }

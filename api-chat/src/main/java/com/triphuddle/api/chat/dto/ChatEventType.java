@@ -23,5 +23,8 @@ public enum ChatEventType {
     PRESENCE,
     // An entry of the user's activity feed, new or (for collapsed votes) updated; the payload is an
     // ActivityResponse, to add or replace by its ID.
-    ACTIVITY_CREATED
+    ACTIVITY_CREATED,
+    // From api-expense, with no conversation: the payload is the ExpenseChangedEvent. Clients refetch that trip's
+    // expenses and balances.
+    EXPENSES_UPDATED
 }

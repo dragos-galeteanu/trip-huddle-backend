@@ -1,5 +1,8 @@
 package com.triphuddle.api.group.api;
 
+import com.triphuddle.testsupport.messaging.RecordingMessageProducer;
+import com.triphuddle.amqp.group.GroupMembershipUpdatedEvent;
+import com.triphuddle.amqp.group.GroupMembershipUpdatedContract;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.triphuddle.api.group.dto.CreateGroupMembershipRequest;
 import com.triphuddle.api.group.dto.UpdateGroupMembershipRequest;
@@ -95,6 +98,23 @@ class GroupMembershipApiIT extends AbstractCrudApiIT<CreateGroupMembershipReques
 
         assertThatThrownBy(() -> jdbc.update(insert, groupId, userId, null))
                 .hasMessageContaining("uk_group_membership_group_user");
+    }
+
+    @Test
+    void anAdminRepublishesEveryActiveMembershipAsAnUpdateForANewConsumer() throws Exception {
+        UUID memberId = UUID.randomUUID();
+        UUID membershipId = idOf(create(GroupFixtures.createMembership(groupId).userId(memberId).build()));
+        published.reset();
+
+        mvc.perform(post("/api/v1/groups/memberships/replay").with(Caller.CUSTOMER.request(actorId)))
+                .andExpect(status().isForbidden());
+        JsonNode replayed = body(mvc.perform(post("/api/v1/groups/memberships/replay").with(Caller.ADMIN.request()))
+                .andExpect(status().isOk()));
+
+        assertThat(replayed.get("published").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(published.published()).contains(new RecordingMessageProducer.Published(
+                new GroupMembershipUpdatedEvent(membershipId, groupId, memberId, "MEMBER"),
+                GroupMembershipUpdatedContract.GROUP_MEMBERSHIP_UPDATED_EXCHANGE_NAME, ""));
     }
 
     @Test

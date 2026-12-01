@@ -93,6 +93,7 @@ public class EmailService {
             case LICENSE_PAYMENT_FAILED -> "license-payment-failed";
             case ITINERARY_READY -> "itinerary-ready";
             case TRAVEL_DOCUMENTS_REMINDER -> "travel-documents-reminder";
+            case EXPENSE_REMINDER -> "expense-reminder";
         };
     }
 
@@ -115,6 +116,7 @@ public class EmailService {
             case LICENSE_PAYMENT_FAILED -> "We could not renew your TripHuddle subscription";
             case ITINERARY_READY -> "Your TripHuddle itinerary is ready";
             case TRAVEL_DOCUMENTS_REMINDER -> "Add your travel documents for your TripHuddle trip";
+            case EXPENSE_REMINDER -> "A reminder to settle up on your TripHuddle trip";
         };
     }
 }

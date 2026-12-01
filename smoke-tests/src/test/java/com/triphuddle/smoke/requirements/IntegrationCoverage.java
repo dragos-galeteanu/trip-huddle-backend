@@ -318,6 +318,11 @@ final class IntegrationCoverage {
     void cht13() {
     }
 
+    @Requirement("CHT-14")
+    @CoveredBy({"api-chat:ExpenseEventsIT"})
+    void cht14() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {
@@ -398,6 +403,36 @@ final class IntegrationCoverage {
     @Requirement({"FR-37", "DST-16"})
     @CoveredBy({"api-destination:AssistantIT", "api-chat:AssistantIT"})
     void dst16() {
+    }
+
+    @Requirement({"FR-39", "EXP-1"})
+    @CoveredBy({"api-expense:SplitCalculatorTest", "api-expense:ExpenseIT"})
+    void exp1() {
+    }
+
+    @Requirement("EXP-2")
+    @CoveredBy({"api-expense:BalanceCalculatorTest", "api-expense:ExpenseIT"})
+    void exp2() {
+    }
+
+    @Requirement("EXP-3")
+    @CoveredBy({"api-expense:ExpenseIT"})
+    void exp3() {
+    }
+
+    @Requirement("EXP-4")
+    @CoveredBy({"api-expense:ExpenseIT"})
+    void exp4() {
+    }
+
+    @Requirement("EXP-5")
+    @CoveredBy({"api-expense:ExpenseIT"})
+    void exp5() {
+    }
+
+    @Requirement("EXP-6")
+    @CoveredBy({"api-expense:ExpenseIT"})
+    void exp6() {
     }
 
     @Requirement("NTF-1")

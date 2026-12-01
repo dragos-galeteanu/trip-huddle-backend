@@ -17,4 +17,6 @@ public class GroupMembershipDisabledContract {
             "group.membership.disabled.destination.queue";
     public static final String GROUP_MEMBERSHIP_DISABLED_DESTINATION_DLQ_NAME =
             "group.membership.disabled.destination.dlq";
+    public static final String GROUP_MEMBERSHIP_DISABLED_EXPENSE_QUEUE_NAME = "group.membership.disabled.expense.queue";
+    public static final String GROUP_MEMBERSHIP_DISABLED_EXPENSE_DLQ_NAME = "group.membership.disabled.expense.dlq";
 }

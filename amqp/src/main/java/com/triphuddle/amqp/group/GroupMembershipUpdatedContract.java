@@ -17,4 +17,6 @@ public class GroupMembershipUpdatedContract {
             "group.membership.updated.destination.queue";
     public static final String GROUP_MEMBERSHIP_UPDATED_DESTINATION_DLQ_NAME =
             "group.membership.updated.destination.dlq";
+    public static final String GROUP_MEMBERSHIP_UPDATED_EXPENSE_QUEUE_NAME = "group.membership.updated.expense.queue";
+    public static final String GROUP_MEMBERSHIP_UPDATED_EXPENSE_DLQ_NAME = "group.membership.updated.expense.dlq";
 }

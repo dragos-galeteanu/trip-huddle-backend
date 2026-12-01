@@ -5,8 +5,10 @@ import com.triphuddle.api.group.entity.GroupRole;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import com.triphuddle.common.repository.BaseJpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -70,4 +72,16 @@ public interface GroupMembershipRepository extends BaseJpaRepository<GroupMember
      */
     Page<GroupMembership> findByUserIdAndDeletedAtIsNullAndDisabledAtIsNullAndGroupDeletedAtIsNull(UUID userId,
                                                                                                 Pageable pageable);
+
+    /**
+     * Find a page of every active membership of a live group, for replaying them.
+     *
+     * @param pageable the page
+     * @return the memberships, with their groups
+     */
+    @Query("""
+            select m from GroupMembership m join fetch m.group g
+            where m.deletedAt is null and m.disabledAt is null and g.deletedAt is null and g.disabledAt is null
+            order by m.id""")
+    List<GroupMembership> findActiveForReplay(Pageable pageable);
 }

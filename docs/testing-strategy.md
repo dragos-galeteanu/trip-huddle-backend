@@ -681,8 +681,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-38, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 98 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
+| Root README, "Software requirements" | FR-1 to FR-39, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 105 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as
@@ -841,21 +841,22 @@ Each step lands with its coverage gate on, so no module goes back below the bar 
 
 ## Where it stands
 
-Steps 1 to 7 of the rollout are done, and `mvn verify` runs 1,863 tests in about three and a half minutes on a laptop with images cached. Every module with code has its gate on:
+Steps 1 to 7 of the rollout are done. The figures below are each module's own `mvn verify` after the backend gaps work (phases 1 to 7 of `docs/backend-gaps-plan.md`); stripe, api-license and api-payment didn't change in it. Every module with code has its gate on:
 
 | Module | Lines | Branches |
 |---|---|---|
-| common | 99.8% | 96.9% |
+| common | 99.5% | 91.5% |
 | amqp | 100% | 100% |
 | stripe | 100% | 97.6% |
 | api-platform | 100% | 100% |
-| api-group | 100% | 95.4% |
-| api-user | 100% | 96.4% |
+| api-group | 99.8% | 94.3% |
+| api-user | 99.4% | 95.9% |
 | api-license | 99.9% | 93.8% |
 | api-payment | 99.9% | 90.1% |
-| api-chat | 98.7% | 89.3% |
-| api-destination | 98.8% | 85.8% |
-| notification | 93.8% | 94.8% |
+| api-chat | 98.2% | 88.7% |
+| api-destination | 98.1% | 84.7% |
+| api-expense | 97.1% | 83.6% |
+| notification | 93.9% | 95.2% |
 | openai | 100% | 93.0% |
 | api-gateway | 100% | 100% |
 

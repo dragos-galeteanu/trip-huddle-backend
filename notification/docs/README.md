@@ -80,6 +80,7 @@ sequenceDiagram
 | `LICENSE_PAYMENT_FAILED` | `license-payment-failed.html` | We could not renew your TripHuddle subscription | `api-payment`, for a failed renewal |
 | `ITINERARY_READY` | `itinerary-ready.html` | Your TripHuddle itinerary is ready | `api-user`, for an itinerary in `api-destination` |
 | `TRAVEL_DOCUMENTS_REMINDER` | `travel-documents-reminder.html` | Add your travel documents for your TripHuddle trip | `api-user`, for a group admin's reminder in `api-destination` |
+| `EXPENSE_REMINDER` | `expense-reminder.html` | A reminder to settle up on your TripHuddle trip | `api-user`, for a creditor's reminder in `api-expense` |
 
 Templates are Thymeleaf files in `src/main/resources/templates/email`. The variables each one needs come from `templateData` in the request.
 

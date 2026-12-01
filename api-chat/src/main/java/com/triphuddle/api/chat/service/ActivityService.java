@@ -3,6 +3,7 @@ package com.triphuddle.api.chat.service;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
 import com.triphuddle.amqp.destination.TripActivityEvent;
 import com.triphuddle.amqp.destination.TripPlanChangedEvent;
+import com.triphuddle.amqp.expense.ExpenseChangedEvent;
 import com.triphuddle.amqp.group.GroupMembershipCreatedEvent;
 import com.triphuddle.api.chat.dto.ActivityResponse;
 import com.triphuddle.api.chat.dto.ChatEventType;
@@ -128,6 +129,30 @@ public class ActivityService {
                 .orElse(List.of(event.userId()));
         record(ActivityType.MEMBER_JOINED, members, event.groupId(), null, event.userId(), event.groupMembershipId(),
                 Map.of(), Instant.now(), "membership:" + event.groupMembershipId());
+    }
+
+    /**
+     * Record an expense or a settlement; changes and deletions don't belong in the feed.
+     *
+     * @param event the change
+     */
+    public void onExpenseChanged(ExpenseChangedEvent event) {
+        ActivityType type = switch (event.type()) {
+            case EXPENSE_CREATED -> ActivityType.EXPENSE_ADDED;
+            case SETTLEMENT_RECORDED -> ActivityType.SETTLEMENT_RECORDED;
+            default -> null;
+        };
+        if (type == null) {
+            return;
+        }
+        Map<String, String> params = new HashMap<>();
+        if (event.title() != null) {
+            params.put("title", event.title());
+        }
+        params.put("amountMinor", String.valueOf(event.amountMinor()));
+        params.put("currency", event.currency());
+        record(type, event.travellerUserIds(), event.groupId(), event.planId(), event.actorUserId(), event.targetId(),
+                params, event.changedAt() == null ? Instant.now() : event.changedAt(), "expense:" + event.eventId());
     }
 
     /**

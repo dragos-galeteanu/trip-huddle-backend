@@ -15,6 +15,7 @@ import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.PaginationFilter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class TripPlanService {
+
+    static final int REPLAY_BATCH = 500;
 
     private final TripPlanRepository planRepository;
     private final PlaceRepository placeRepository;
@@ -196,5 +199,25 @@ public class TripPlanService {
         List<UUID> all = new ArrayList<>(first);
         all.addAll(second);
         return all;
+    }
+
+    /**
+     * Publish every live plan again, as a change, for a service that started keeping a copy after they were made.
+     * Consumers keep the latest change, so for them nothing is new.
+     *
+     * @return how many were published
+     */
+    @Transactional(readOnly = true)
+    public int replayLive() {
+        int published = 0;
+        for (int page = 0; ; page++) {
+            List<TripPlan> batch = planRepository.findLiveForReplay(PageRequest.of(page, REPLAY_BATCH));
+            batch.forEach(plan -> notifier.planChanged(plan, false));
+            published += batch.size();
+            if (batch.size() < REPLAY_BATCH) {
+                log.info("Trip plans replayed [count={}]", published);
+                return published;
+            }
+        }
     }
 }

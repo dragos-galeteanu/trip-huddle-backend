@@ -23,9 +23,10 @@ This repository is the backend: a set of small services behind one API gateway, 
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
 | **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand, and every change reaches the travellers live, with who is viewing the trip. Travellers vote on items and destinations and comment on items |
+| **Expenses** | Shared expenses per trip, split equally, exactly, by shares or by percentages, with balances per currency, suggested payments, settlements and reminders |
 | **Visas** | For each traveller and destination: the entry requirement for their best passport, and an AI explanation with official links. Group admins remind members who haven't entered their documents |
 | **Personal lists** | Favourites, visited places, and reviews with reporting and moderation |
-| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments, finished itineraries, trip comments and travel documents reminders |
+| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments, finished itineraries, trip comments, new expenses, and travel documents and expense reminders |
 
 ## Technical stack
 
@@ -96,6 +97,10 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 - As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
+
+**Expenses**
+- As a traveller, I record what I paid for the group and how to split it, and see who owes whom in each currency.
+- As a traveller, I record that I paid someone back, and remind someone who owes me.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
@@ -291,6 +296,7 @@ These describe what the current code does.
 - FR-34 Travellers comment on items and reply one level deep. Comments follow their place, can be reported (three reports hide one until staff decide), and new ones are pushed to the group unless they muted its chat.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
+- FR-39 Travellers record a trip's shared expenses in any active currency, split exactly to the minor unit, see balances per currency with suggested payments, record settlements no larger than the debt, and remind debtors once a day. Expenses are free.
 - FR-35 A group's admin reminds a member who hasn't entered their travel documents, once a day per member and trip, by email and push.
 
 **Personal lists and reviews**
@@ -298,7 +304,7 @@ These describe what the current code does.
 - FR-27 Users write one review per place (rating 1 to 5). Three open reports hide a review until staff decide. Summaries show the count, the average and the spread.
 
 **Notifications**
-- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents reminders) and pushes (new messages, finished itineraries, trip comments, travel documents reminders).
+- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, finished itineraries, trip comments, new expenses, travel documents and expense reminders).
 
 ### Non-functional
 
@@ -351,6 +357,9 @@ flowchart TB
     subgraph DESTINATION[api-destination :8087]
         DPG[(PostgreSQL + PostGIS + pgvector)]
     end
+    subgraph EXPENSE[api-expense :8089]
+        XPG[(PostgreSQL)]
+    end
     ST[Stripe]
 
     GW -->|/api/v1/users| USER
@@ -360,6 +369,8 @@ flowchart TB
     GW -->|/api/v1/licenses| LICENSE
     GW -->|/api/v1/payments| PAYMENT
     GW -->|/api/v1/destinations| DESTINATION
+    GW -->|/api/v1/expenses| EXPENSE
+    EXPENSE <--> MQ
     DESTINATION <--> MQ
     DESTINATION -->|SPARQL, images| WM[Wikidata, Wikimedia Commons]
     PAYMENT -->|API calls| ST
@@ -395,6 +406,7 @@ Each API service box contains the data stores only it uses. Every service also r
 | `api-license` | service | 8085 | licenses, entitlements, promotions, subscriptions | [docs](api-license/docs/README.md) |
 | `api-payment` | service | 8086 | Stripe checkout, renewals, invoices, refunds, reconciliation | [docs](api-payment/docs/README.md) |
 | `api-destination` | service | 8087 | places, AI content, search, trips and itineraries, visas, reviews | [docs](api-destination/docs/README.md) |
+| `api-expense` | service | 8089 | a trip's shared expenses, balances, settlements and reminders | [docs](api-expense/docs/README.md) |
 | `openai` | service | 8088 | the AI worker: text and embedding jobs over amqp | [docs](openai/docs/README.md) |
 | `notification` | service | 8090 | emails and push notifications requested by other services | [docs](notification/docs/README.md) |
 | `common` | library | | base classes, security, pagination, error handling | [docs](common/docs/README.md) |
@@ -472,6 +484,13 @@ flowchart LR
     D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
     D -- "SendPushRequest" --> N
     U -- "UserDevice*" --> N
+    D -- "TripPlanChanged, TripPlanDeleted" --> X[api-expense]
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> X
+    PF -- "Currency*" --> X
+    U -- "UserDeleted" --> X
+    X -- "ExpenseChanged" --> CH
+    X -- "ExpenseReminderRequested" --> U
+    X -- "SendPushRequest" --> N
 ```
 
 The full catalogue is in the [amqp docs](amqp/docs/README.md).
@@ -487,6 +506,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
 | `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-expense` | `jobbie_giggle_expense`: expenses and their shares, settlements, reminders, and copies of trip plans, group members and currencies | none |
 | `notification` | none | device tokens |
 
 Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.

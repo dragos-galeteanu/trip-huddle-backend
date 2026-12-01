@@ -72,7 +72,7 @@ class CurrencyServiceTest {
             assertThat(response.code()).isEqualTo(request.getCode());
             assertThat(response.name()).isEqualTo(request.getName());
             then(messageProducer).should().publishAfterCommit(new CurrencyCreatedEvent(response.id(), request.getCode()),
-                    "", CurrencyCreatedContract.CURRENCY_CREATED_QUEUE_NAME);
+                    CurrencyCreatedContract.CURRENCY_CREATED_EXCHANGE_NAME, "");
         }
 
         @Test
@@ -159,7 +159,7 @@ class CurrencyServiceTest {
 
             assertThat(currencyService.disable(currency.getId()).disabledAt()).isNotNull();
             then(messageProducer).should().publishAfterCommit(new CurrencyDisabledEvent(currency.getId(), currency.getCode()),
-                    "", CurrencyDisabledContract.CURRENCY_DISABLED_QUEUE_NAME);
+                    CurrencyDisabledContract.CURRENCY_DISABLED_EXCHANGE_NAME, "");
         }
 
         @Test
@@ -169,7 +169,7 @@ class CurrencyServiceTest {
 
             assertThat(currencyService.delete(currency.getId()).deletedAt()).isNotNull();
             then(messageProducer).should().publishAfterCommit(new CurrencyDeletedEvent(currency.getId(), currency.getCode()),
-                    "", CurrencyDeletedContract.CURRENCY_DELETED_QUEUE_NAME);
+                    CurrencyDeletedContract.CURRENCY_DELETED_EXCHANGE_NAME, "");
         }
 
         @Test

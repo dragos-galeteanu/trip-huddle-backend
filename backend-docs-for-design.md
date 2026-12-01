@@ -9,6 +9,7 @@ Contents:
 - `api-group/docs/README.md`
 - `api-chat/docs/README.md`
 - `api-destination/docs/README.md`
+- `api-expense/docs/README.md`
 - `api-license/docs/README.md`
 - `api-payment/docs/README.md`
 - `api-platform/docs/README.md`
@@ -51,9 +52,10 @@ This repository is the backend: a set of small services behind one API gateway, 
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
 | **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand, and every change reaches the travellers live, with who is viewing the trip. Travellers vote on items and destinations and comment on items |
+| **Expenses** | Shared expenses per trip, split equally, exactly, by shares or by percentages, with balances per currency, suggested payments, settlements and reminders |
 | **Visas** | For each traveller and destination: the entry requirement for their best passport, and an AI explanation with official links. Group admins remind members who haven't entered their documents |
 | **Personal lists** | Favourites, visited places, and reviews with reporting and moderation |
-| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments, finished itineraries, trip comments and travel documents reminders |
+| **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments, finished itineraries, trip comments, new expenses, and travel documents and expense reminders |
 
 ## Technical stack
 
@@ -124,6 +126,10 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 - As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
+
+**Expenses**
+- As a traveller, I record what I paid for the group and how to split it, and see who owes whom in each currency.
+- As a traveller, I record that I paid someone back, and remind someone who owes me.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
@@ -319,6 +325,7 @@ These describe what the current code does.
 - FR-34 Travellers comment on items and reply one level deep. Comments follow their place, can be reported (three reports hide one until staff decide), and new ones are pushed to the group unless they muted its chat.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
+- FR-39 Travellers record a trip's shared expenses in any active currency, split exactly to the minor unit, see balances per currency with suggested payments, record settlements no larger than the debt, and remind debtors once a day. Expenses are free.
 - FR-35 A group's admin reminds a member who hasn't entered their travel documents, once a day per member and trip, by email and push.
 
 **Personal lists and reviews**
@@ -326,7 +333,7 @@ These describe what the current code does.
 - FR-27 Users write one review per place (rating 1 to 5). Three open reports hide a review until staff decide. Summaries show the count, the average and the spread.
 
 **Notifications**
-- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents reminders) and pushes (new messages, finished itineraries, trip comments, travel documents reminders).
+- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, finished itineraries, trip comments, new expenses, travel documents and expense reminders).
 
 ### Non-functional
 
@@ -379,6 +386,9 @@ flowchart TB
     subgraph DESTINATION[api-destination :8087]
         DPG[(PostgreSQL + PostGIS + pgvector)]
     end
+    subgraph EXPENSE[api-expense :8089]
+        XPG[(PostgreSQL)]
+    end
     ST[Stripe]
 
     GW -->|/api/v1/users| USER
@@ -388,6 +398,8 @@ flowchart TB
     GW -->|/api/v1/licenses| LICENSE
     GW -->|/api/v1/payments| PAYMENT
     GW -->|/api/v1/destinations| DESTINATION
+    GW -->|/api/v1/expenses| EXPENSE
+    EXPENSE <--> MQ
     DESTINATION <--> MQ
     DESTINATION -->|SPARQL, images| WM[Wikidata, Wikimedia Commons]
     PAYMENT -->|API calls| ST
@@ -423,6 +435,7 @@ Each API service box contains the data stores only it uses. Every service also r
 | `api-license` | service | 8085 | licenses, entitlements, promotions, subscriptions | [docs](api-license/docs/README.md) |
 | `api-payment` | service | 8086 | Stripe checkout, renewals, invoices, refunds, reconciliation | [docs](api-payment/docs/README.md) |
 | `api-destination` | service | 8087 | places, AI content, search, trips and itineraries, visas, reviews | [docs](api-destination/docs/README.md) |
+| `api-expense` | service | 8089 | a trip's shared expenses, balances, settlements and reminders | [docs](api-expense/docs/README.md) |
 | `openai` | service | 8088 | the AI worker: text and embedding jobs over amqp | [docs](openai/docs/README.md) |
 | `notification` | service | 8090 | emails and push notifications requested by other services | [docs](notification/docs/README.md) |
 | `common` | library | | base classes, security, pagination, error handling | [docs](common/docs/README.md) |
@@ -500,6 +513,13 @@ flowchart LR
     D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
     D -- "SendPushRequest" --> N
     U -- "UserDevice*" --> N
+    D -- "TripPlanChanged, TripPlanDeleted" --> X[api-expense]
+    G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> X
+    PF -- "Currency*" --> X
+    U -- "UserDeleted" --> X
+    X -- "ExpenseChanged" --> CH
+    X -- "ExpenseReminderRequested" --> U
+    X -- "SendPushRequest" --> N
 ```
 
 The full catalogue is in the [amqp docs](amqp/docs/README.md).
@@ -515,6 +535,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
 | `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-expense` | `jobbie_giggle_expense`: expenses and their shares, settlements, reminders, and copies of trip plans, group members and currencies | none |
 | `notification` | none | device tokens |
 
 Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.
@@ -604,7 +625,7 @@ sequenceDiagram
 - **USR-5** Push device tokens are passed on to `notification`, which owns them.
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
 - **USR-7** Deleting a user removes their travel documents and tells the other services (`UserDeletedEvent`). Disabling tells the other services too (`UserDisabledEvent`), which stop serving the user.
-- **USR-8** Emails about tickets, subscriptions, itineraries and travel documents reminders go only to verified, active users.
+- **USR-8** Emails about tickets, subscriptions, itineraries, and travel documents and expense reminders go only to verified, active users.
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 - **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
@@ -785,7 +806,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | `SendEmailRequest` | verification, welcome, password reset, pictures updated, support tickets, license subscriptions, itineraries, travel documents reminders |
+| publishes | `SendEmailRequest` | verification, welcome, password reset, pictures updated, support tickets, license subscriptions, itineraries, travel documents and expense reminders |
 | publishes | `UserRegisteredEvent` | a user registers |
 | publishes | `UserTravelDocumentsUpdatedEvent` | travel documents are replaced; the whole set and `changedAt`, for `api-destination`, once saved |
 | publishes | `UserEmailVerifiedEvent` | a user verifies their email address |
@@ -803,6 +824,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 | consumes | `LicenseSubscriptionCanceledEvent` | emails the customer that their subscription will not renew, and until when it runs |
 | consumes | `LicenseSubscriptionEndedEvent` | emails the customer when their subscription expired; one ended early gets no email |
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.user.queue`; emails whoever asked when it is READY (verified, active users only) |
+| consumes | `ExpenseReminderRequestedEvent` | on `expense.reminder.requested.queue`; emails the debtor `EXPENSE_REMINDER`, naming who is owed and how much, with a link to the trip's expenses (`<frontend-url>/trips/<planId>/expenses`; verified, active users only) |
 | consumes | `TravelDocumentsReminderRequestedEvent` | on `destination.travel-documents.reminder.requested.queue`; emails the traveller `TRAVEL_DOCUMENTS_REMINDER` with links to their travel documents (`<frontend-url>/account/travel-documents`) and the trip (verified, active users only) |
 
 ## Settings
@@ -938,6 +960,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_group_invitation_pending_email
 | `GET /api/v1/groups` | staff |
 | `PUT /api/v1/groups` | Admins of the group, Admin or Support |
 | `DELETE /api/v1/groups/{id}` | Admins of the group |
+| `POST /api/v1/groups/memberships/replay` | Admin: publishes every active membership of a live group again as `GroupMembershipUpdatedEvent`, for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers upsert updates by membership ID, so for them nothing is new |
 | `POST /api/v1/groups/{id}/picture/upload-url {contentType, sizeBytes}` | Admins of the group: `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
 | `PUT /api/v1/groups/{id}/picture {objectPath}` | Admins of the group; answers the group |
 | `DELETE /api/v1/groups/{id}/picture` | Admins of the group, Admin or Support |
@@ -1011,8 +1034,8 @@ Without a bucket, upload URLs are refused with a 422 and groups have no picture.
 
 | Direction | Message | When |
 |---|---|---|
-| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license` and `api-payment` |
-| publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment` and `api-destination` |
+| publishes | Group × Created, Updated, Disabled, Deleted | a group changes, its picture included; Disabled and Deleted are published once to their fanout exchanges, which feed `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense` |
+| publishes | GroupMembership × Created, Updated, Disabled, Deleted | a membership changes; each is published once to its fanout exchange, which feeds `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense` |
 | publishes | GroupInvitation × Created, Updated, Disabled, Deleted | an invitation changes |
 | publishes | `GroupInvitationAcceptedEvent`, `...RejectedEvent`, `...CanceledEvent` | an invitation is answered or canceled |
 | publishes | `SendEmailRequest(GROUP_INVITATION)` | an invitation is created |
@@ -1058,6 +1081,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I see which fellow travellers are viewing the trip with me.
 - As a traveller, my phone tells me of new comments on my group's trip, unless I muted the group's chat.
 - As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
+- As a traveller, I see my trip's expenses change live, and my phone tells me of a new one unless I muted the group's chat.
 - As a traveller, I follow what happened in my groups and trips in one feed: itineraries written, days rewritten, votes, comments, people joining.
 
 ## Main flows
@@ -1095,6 +1119,7 @@ sequenceDiagram
 - **CHT-11** A new comment on a group's trip is pushed to its travellers in the group's chat, except the author, anyone who muted the chat or blocks the author, and inactive users. A user's own trip pushes nothing.
 - **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
 - **CHT-13** The activity feed holds what happened in a user's groups and trips, for the users who could see it then, and each user reads only their own. A redelivered event adds nothing, a voter's votes on a trip within the same 10 minutes are one entry, entries are kept 90 days, and a deleted user's doings leave every feed.
+- **CHT-14** A change to a trip's expenses reaches its travellers' topics only, a new expense on a group's trip is pushed with the same exclusions as a trip comment, and new expenses and settlements enter the activity feed.
 
 ---
 
@@ -1337,6 +1362,7 @@ sequenceDiagram
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
+| `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 
 Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
@@ -1357,6 +1383,7 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
 | `ITINERARY_READY`, `ITINERARY_FAILED` | `ItineraryFinishedEvent`, for its travellers | `planTitle`, and `dayCount` when ready |
 | `DAY_REWRITTEN`, `PROPOSAL_APPLIED`, `COMMENT_CREATED`, `VOTE_CHANGED` | `TripActivityEvent`, for its travellers | the event's, without a comment's text |
 | `TRIP_CREATED` | `TripPlanChangedEvent` with `isCreated`, for the plan's travellers then | `title`, `startDate`, `endDate` |
+| `EXPENSE_ADDED`, `SETTLEMENT_RECORDED` | `ExpenseChangedEvent`, for the trip's travellers | `title` (expenses), `amountMinor`, `currency` |
 | `MEMBER_JOINED` | `GroupMembershipCreatedEvent`, for the group chat's active members, the newcomer included | none |
 
 - **No text is stored:** clients write it in their own language from `type` and `params`, and name people from `actorUserId` through api-user's batch read.
@@ -1401,6 +1428,8 @@ sequenceDiagram
 
 For each new message, the service publishes a `SendPushRequest` to the notification service. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
 
+**New expenses** (`ExpenseChangedEvent` of type `EXPENSE_CREATED`) are pushed the same way as comments, below, with the title "New expense" and the body "Dinner: 84.50 EUR".
+
 **Comments on trips:** for a `TripActivityEvent` of type `COMMENT_CREATED` on a group's trip, the push goes to the travellers who are active in the group's chat, with the same exclusions: the author, anyone who muted the group's chat, anyone who blocks the author, and inactive users. Its title is the plan's title, its body the comment's first 140 characters, and its `data` has `type` `TRIP_COMMENT` with `planId`, `itineraryId`, `itemId` and `commentId`. api-destination leaves this push to this service so the group chat's mute silences its trip too.
 
 ## Messages
@@ -1418,10 +1447,11 @@ For each new message, the service publishes a `SendPushRequest` to the notificat
 | consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
 | consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, and pushes new comments on a group's trip |
 | consumes | `AssistantRepliedEvent` | on `destination.assistant.replied.queue`; fills in Huddle AI's message |
+| consumes | `ExpenseChangedEvent` | on `expense.changed.chat.queue`; sends `EXPENSES_UPDATED` to the travellers' sockets, pushes new expenses on a group's trip, and records feed entries |
 | publishes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, when someone asks Huddle AI |
 | publishes | `ChatMessageSentEvent`, `ChatMessageEditedEvent`, `ChatMessageDeletedEvent` | a message is sent, edited or deleted |
 | publishes | `ChatMessageReportedEvent` | a message is reported |
-| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment on a group's trip, should reach phones |
+| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment or expense on a group's trip, should reach phones |
 | publishes | `SupportTicketCreatedEvent` | a support ticket is opened |
 | publishes | `SupportTicketStatusChangedEvent` | a support ticket moves to another status |
 | publishes | `SupportTicketRepliedEvent` | staff reply to the customer after the customer last wrote |
@@ -1459,6 +1489,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
 - `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12).
 - `ActivityIT`: an entry from each source and for whom, redelivery, collapsed votes, paging and filters, and deleted users (CHT-13).
+- `ExpenseEventsIT`: expense changes to travellers, the push for a new expense and who it skips, and the feed entries (CHT-14).
 
 Each integration test empties the tables and the message and activity collections afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
 
@@ -1602,6 +1633,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
 | `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
+| `POST /trip-plans/replay` | Admin: publishes every live plan again as `TripPlanChangedEvent` (not created), for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers keep the latest change, so for them nothing is new |
 | `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
 | `POST /trip-plans/{id}/visas/reminders {userId}` | an admin of the plan's group; answers `202`, or `429` within 24 hours of the last reminder |
 
@@ -1837,7 +1869,7 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 | publishes | `AiEmbeddingRequestedEvent` | `ai.embedding.requested.queue`, once its transaction commits |
 | consumes | `AiEmbeddingCompletedEvent` | `ai.embedding.completed.destination.queue` |
 | publishes | `ItineraryFinishedEvent` | `destination.itinerary.finished.exchange` (api-chat, api-user), once its transaction commits |
-| publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat), once their transaction commits |
+| publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat, api-expense), once their transaction commits |
 | publishes | `TripActivityEvent` | `destination.trip.activity.exchange` (api-chat), once its transaction commits |
 | publishes | `TravelDocumentsReminderRequestedEvent` | `destination.travel-documents.reminder.requested.queue` (api-user), once its transaction commits |
 | publishes | `SendPushRequest` | `notification.push.queue`, to whoever asked for the itinerary, and to a traveller reminded to enter their documents |
@@ -1902,6 +1934,169 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_category_slug
 CREATE UNIQUE INDEX IF NOT EXISTS uk_place_content_place_section_language_code
     ON destination_place_contents (place_id, section, language_code);
 ```
+
+---
+
+**File: `api-expense/docs/README.md`**
+
+# api-expense
+
+Owns a trip's shared expenses, on port **8089**: who paid what, how it is split, who owes whom, and the settlements that even it out. Expenses are free: no license is needed.
+
+## In short
+
+Travellers on a trip record what they paid for others and how to split it, in any active currency. The service works out who owes whom in each currency, suggests the payments that would settle everyone, and records them once made. A creditor can remind a debtor, once a day.
+
+**Stack:** Spring Boot (Web, Data JPA, Security), PostgreSQL, RabbitMQ.
+
+## User stories
+
+- As a traveller, I record an expense I paid, split equally, by exact amounts, by shares or by percentages.
+- As a traveller, I see each traveller's balance on the trip, per currency, and the payments that would settle everyone.
+- As a traveller, I record that I paid someone back, or that someone paid me.
+- As a traveller who is owed, I remind someone who owes me, by email and push.
+- As a traveller, I see where I stand on every trip ("You are owed 84.50 EUR").
+- As a group admin, I correct or delete anyone's expense on our trip.
+- As a traveller who left the group, I still see what involves me and settle up.
+
+## Main flows
+
+```mermaid
+sequenceDiagram
+    actor A as Ana
+    actor B as Bob
+    participant E as api-expense
+    participant CH as api-chat
+    participant U as api-user
+    A->>E: dinner, 90.00 EUR, split equally
+    E-->>CH: ExpenseChangedEvent (EXPENSE_CREATED)
+    CH-->>B: EXPENSES_UPDATED, a push, a feed entry
+    B->>E: balances
+    E-->>B: Bob owes Ana 30.00 EUR
+    A->>E: remind Bob
+    E-->>U: ExpenseReminderRequestedEvent
+    U-->>B: "a reminder to settle up" email
+    B->>E: settlement, Bob to Ana, 30.00 EUR
+    E-->>CH: ExpenseChangedEvent (SETTLEMENT_RECORDED)
+```
+
+## Requirements
+
+- **EXP-1** An expense's parts add up to its amount exactly, in minor units. Equal splits, shares and percentages give the units left one at a time to the largest remainders, ties by user ID, so the result never depends on the order travellers are given; exact amounts must add up.
+- **EXP-2** Balances are worked out per currency, with no conversion: net = paid − owed + settlements paid − settlements received. Suggested transfers settle everyone.
+- **EXP-3** A trip's travellers record expenses; the creator, the payer or an admin of the trip's group changes or deletes one. Someone who left the group keeps their parts, still reads and settles, and isn't added to new expenses. A deleted plan or a closed group makes expenses read-only.
+- **EXP-4** Recording an expense or a settlement again with the same `clientRequestId` returns the first one.
+- **EXP-5** A deleted user's notes are emptied; their amounts stay, as others' balances depend on them.
+- **EXP-6** A settlement is at most what its payer owes and its payee is owed in that currency, and a trip's settlements are checked one at a time, so two can't both pay the same debt. Only the two, or a group admin, record one.
+
+---
+
+## Technical reference
+
+The sections below describe how it works.
+
+## Data
+
+Everything is in PostgreSQL (`jobbie_giggle_expense`), created by Flyway's [V1](../src/main/resources/db/migration/V1__create_expense_schema.sql). Amounts are `bigint`s in the currency's minor units (cents for EUR, yen for JPY).
+
+```mermaid
+erDiagram
+    EXPENSE ||--|{ EXPENSE_SHARE : "split into"
+    EXPENSE {
+        uuid planId
+        uuid createdBy
+        uuid paidBy
+        string title
+        enum category "TRANSPORT, STAY, FOOD, ACTIVITY, SHOPPING, OTHER"
+        bigint amountMinor
+        string currency
+        date spentOn
+        enum splitType "EQUAL, EXACT, SHARES, PERCENT"
+        string note
+        uuid clientRequestId "unique"
+    }
+    EXPENSE_SHARE {
+        uuid userId
+        bigint amountMinor
+        int weight "for SHARES and PERCENT"
+    }
+    EXPENSE_SETTLEMENT {
+        uuid planId
+        uuid fromUserId
+        uuid toUserId
+        bigint amountMinor
+        string currency
+        date settledOn
+        uuid recordedBy
+        uuid clientRequestId "unique"
+    }
+    EXPENSE_REMINDER { uuid planId uuid fromUserId uuid toUserId }
+```
+
+**Copies of other services' data**, kept from their events on `.expense` queues:
+
+| Table | From | Kept |
+|---|---|---|
+| `expense_trip_plans` | api-destination's `TripPlanChangedEvent`, `TripPlanDeletedEvent` | owner, group, title and dates; the latest `changedAt` wins, and a deleted plan stays deleted (a deletion heard first leaves a row with no owner). `group_closed_at` is set when the group is disabled or deleted |
+| `expense_group_members` | api-group's `GroupMembership*` | active members and their role; a membership that ends is removed |
+| `expense_currencies` | api-platform's `Currency*` | codes, with disabled and deleted ones marked; a deleted currency doesn't come back |
+
+These copies only know what happens after the queues exist. At rollout, an Admin calls `POST /api/v1/destinations/trip-plans/replay` and `POST /api/v1/groups/memberships/replay`, which publish every live plan and active membership again; other consumers see nothing new. Currencies must be created again in api-platform, or inserted by hand.
+
+## Endpoints
+
+All under `/api/v1/expenses`, all needing a token.
+
+| Method and path | Who may call it |
+|---|---|
+| `GET /plans/{planId}/expenses?cursor=&limit=` | the plan's travellers, those who left but are involved, staff; newest first |
+| `POST /plans/{planId}/expenses {title, category, amountMinor, currency, spentOn, paidBy, splitType, shares: [{userId, amountMinor, weight}], note, clientRequestId}` | the plan's travellers |
+| `GET /{id}` | whoever reads its plan |
+| `PUT /{id}`, `DELETE /{id}` | its creator, its payer, or an admin of the plan's group |
+| `GET /plans/{planId}/balances` | whoever reads the plan: `{perCurrency: [{currency, total, perUser: [{userId, paid, owed, net}], suggestedTransfers: [{fromUserId, toUserId, amountMinor}]}]}` |
+| `GET /plans/{planId}/settlements` | whoever reads the plan; newest first |
+| `POST /plans/{planId}/settlements {fromUserId, toUserId, amountMinor, currency, settledOn, note, clientRequestId}` | one of the two, or an admin of the plan's group (403 for anyone else) |
+| `DELETE /settlements/{id}` | whoever recorded it, or an admin of the plan's group |
+| `POST /plans/{planId}/reminders {userId, currency}` | someone the user owes; `202`, or `429` within 24 hours of the last reminder to them on that trip |
+| `GET /me/summary` | the caller: `[{planId, planTitle, currency, net}]` for each trip and currency where they owe or are owed |
+
+## Rules
+
+- **Splits** (`SplitCalculator`): `EQUAL` ignores amounts and weights; `EXACT` takes each `amountMinor`, which must add up; `SHARES` takes whole-number `weight`s; `PERCENT` takes `weight`s that add up to 100. Each traveller once, at least one.
+- **Who may be in an expense:** the payer and everyone with a part must travel on the plan now. When an expense is changed, those already in it stay allowed, even after leaving.
+- **Currencies:** an expense is in one active currency from the copy (422 otherwise); its code is kept upper case.
+- **Balances** (`BalanceCalculator`): worked out from the live expenses and settlements on each read, nothing stored. Suggested transfers come from the greedy rule: the largest debtor pays the largest creditor as much as both allow, until everyone is even.
+- **Settlements:** the plan's copy is locked (`SELECT … FOR UPDATE`) before the balances are read, then the amount is checked against `min(what the payer owes, what the payee is owed)` in that currency.
+- **Reminders:** the caller must be owed, and the other must owe, in the currency given, or the first one where that holds. The amount is the smaller of the two. One per creditor, debtor and trip in 24 hours.
+- **Read-only trips:** a deleted plan, or a disabled or deleted group, refuses new and changed expenses and settlements (422); reading goes on.
+- **Retention:** `RetentionJob` (04:15 daily) removes the expenses, shares, settlements and plan copy of groups closed longer than `app.expense.retention-days` (365).
+
+## Messages
+
+| Direction | Message | Queue or exchange |
+|---|---|---|
+| publishes | `ExpenseChangedEvent` (`EXPENSE_CREATED`, `EXPENSE_UPDATED`, `EXPENSE_DELETED`, `SETTLEMENT_RECORDED`, `SETTLEMENT_DELETED`), with the plan's travellers | `expense.changed.exchange` (api-chat), once its transaction commits |
+| publishes | `ExpenseReminderRequestedEvent` | `expense.reminder.requested.queue` (api-user, for the email) |
+| publishes | `SendPushRequest` | `notification.push.queue`, to a reminded debtor |
+| consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.*.expense.queue` |
+| consumes | `GroupMembership*`, `GroupDisabledEvent`, `GroupDeletedEvent` | `group.*.expense.queue` |
+| consumes | `CurrencyCreatedEvent`, `CurrencyDisabledEvent`, `CurrencyDeletedEvent` | `platform.currency.*.expense.queue` |
+| consumes | `UserDeletedEvent` | `user.deleted.expense.queue` |
+
+## Settings
+
+| Property | Default | Meaning |
+|---|---|---|
+| `app.expense.retention-days` | `365` (`EXPENSE_RETENTION_DAYS`) | how long a closed group's expenses stay readable |
+| `app.expense.retention-cron` | `0 15 4 * * *` | when the retention job runs |
+| `app.expense.plan-url` | `http://localhost:3000/trips/{planId}` (`EXPENSE_PLAN_URL`) | the trip's page, sent with a reminder's push |
+| `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST` | | broker connection |
+
+## Testing
+
+`mvn test` runs the unit tests, with no Docker: `SplitCalculatorTest` (each split type, refusals, and 50 random splits checked to add up and not to depend on order), `BalanceCalculatorTest` (per-currency balances, settlements, transfers, money formatting) and the architecture rules. `mvn verify` adds `ExpenseIT`, against Postgres in Testcontainers with Flyway building the schema, RabbitMQ replaced by a recorder and a clock tests can move: recording and idempotency, who may write and read, paging, balances, settlements capped and racing, reminders and their limit, the summary, leaving, closed groups and retention, deleted users, and the copies (EXP-1 to EXP-6).
+
+Each integration test empties the tables afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together.
 
 ---
 
@@ -2550,6 +2745,7 @@ The shared reference lists every part of the product relies on: countries, curre
 - As a visitor on the sign-up or pricing page, I see the lists of countries, currencies and languages without an account.
 - As an administrator, I add, correct, disable or delete a country, currency or language.
 - As api-destination, I learn about each new or removed country, so that places can be imported under it.
+- As api-expense, I learn about each new or removed currency, so that expenses are only recorded in active ones.
 - As a developer, I turn a feature on or off with a flag.
 
 ## Main flows
@@ -2569,7 +2765,7 @@ sequenceDiagram
 
 - **PLT-1** Countries have unique ISO alpha-2, alpha-3 and numeric codes. Currencies and languages have unique codes. The database enforces it.
 - **PLT-2** Reading the lists needs no token; changing them needs Admin or Support.
-- **PLT-3** Countries, currencies and languages publish created, disabled and deleted events. api-destination consumes the country events.
+- **PLT-3** Countries, currencies and languages publish created, disabled and deleted events. api-destination consumes the country events, and api-expense the currency events.
 - **PLT-4** Feature flags are stored by unique key.
 
 ---
@@ -2673,7 +2869,7 @@ The read routes are listed in `additionalPermitAllMatchers()`, and `anonymousAut
 
 ## Messages
 
-Publishes one event when a country, currency or language is created, disabled or deleted (nine in all), for example `CountryCreatedEvent(countryId, alpha2)`, once its transaction commits, so a rolled-back change sends nothing. Nothing consumes them yet. This service consumes no messages.
+Publishes one event when a country, currency or language is created, disabled or deleted (nine in all), for example `CountryCreatedEvent(countryId, alpha2)`, once its transaction commits, so a rolled-back change sends nothing. Country events go to api-destination's queues. Currency events go to fanout exchanges (`platform.currency.created.exchange` and so on), which feed api-expense's copy of currencies. Language events have no consumer yet. This service consumes no messages.
 
 ## Testing
 
@@ -2751,6 +2947,7 @@ The sections below describe how it works.
 | `/api/v1/licenses/**` | `api-license` | circuit breaker, 60s time limit |
 | `/api/v1/payments/**` | `api-payment` | circuit breaker, 60s time limit; includes the Stripe webhook |
 | `/api/v1/destinations/**` | `api-destination` | circuit breaker, 60s time limit |
+| `/api/v1/expenses/**` | `api-expense` | circuit breaker, 60s time limit |
 | `/ws/chats/**` | `api-chat`, as WebSocket (`lb:ws://`) | no circuit breaker or time limit: they would cut every socket |
 | `/api-user/v3/api-docs` | `api-user` `/api-docs` | OpenAPI document |
 | `/api-platform/v3/api-docs` | `api-platform` `/api-docs` | OpenAPI document |
@@ -2759,6 +2956,7 @@ The sections below describe how it works.
 | `/api-license/v3/api-docs` | `api-license` `/api-docs` | OpenAPI document |
 | `/api-payment/v3/api-docs` | `api-payment` `/api-docs` | OpenAPI document |
 | `/api-destination/v3/api-docs` | `api-destination` `/api-docs` | OpenAPI document |
+| `/api-expense/v3/api-docs` | `api-expense` `/api-docs` | OpenAPI document |
 
 When a service does not answer, the circuit breaker forwards to `/fallback`, which answers 503 Service Unavailable, so clients retry later rather than take it for a missing resource.
 
@@ -2772,6 +2970,7 @@ flowchart LR
     GW -->|/api/v1/licenses/**| L[api-license :8085]
     GW -->|/api/v1/payments/**| PA[api-payment :8086]
     GW -->|/api/v1/destinations/**| D[api-destination :8087]
+    GW -->|/api/v1/expenses/**| X[api-expense :8089]
     GW -.->|look up instances| E[eureka-server :8761]
 ```
 
@@ -2895,6 +3094,7 @@ sequenceDiagram
 | `LICENSE_PAYMENT_FAILED` | `license-payment-failed.html` | We could not renew your TripHuddle subscription | `api-payment`, for a failed renewal |
 | `ITINERARY_READY` | `itinerary-ready.html` | Your TripHuddle itinerary is ready | `api-user`, for an itinerary in `api-destination` |
 | `TRAVEL_DOCUMENTS_REMINDER` | `travel-documents-reminder.html` | Add your travel documents for your TripHuddle trip | `api-user`, for a group admin's reminder in `api-destination` |
+| `EXPENSE_REMINDER` | `expense-reminder.html` | A reminder to settle up on your TripHuddle trip | `api-user`, for a creditor's reminder in `api-expense` |
 
 Templates are Thymeleaf files in `src/main/resources/templates/email`. The variables each one needs come from `templateData` in the request.
 
@@ -3254,9 +3454,10 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `user` | `UserEmailVerifiedEvent` | `api-user` | `api-group` |
 | `user` | `UserMatchedToGroupInvitationEvent` | `api-user` | `api-group` |
 | `platform` | Country × Created, Disabled, Deleted (3) | `api-platform` | `api-destination` |
-| `platform` | Currency, Language × Created, Disabled, Deleted (6) | `api-platform` | nobody yet |
-| `group` | Group × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`; Disabled and Deleted through fanout exchanges to `api-license`, `api-payment` and `api-destination` too |
-| `group` | GroupMembership × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`, `api-license`, `api-payment` and `api-destination`, through fanout exchanges |
+| `platform` | Currency × Created, Disabled, Deleted (3), through fanout exchanges | `api-platform` | `api-expense` |
+| `platform` | Language × Created, Disabled, Deleted (3) | `api-platform` | nobody yet |
+| `group` | Group × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`; Disabled and Deleted through fanout exchanges to `api-license`, `api-payment`, `api-destination` and `api-expense` too |
+| `group` | GroupMembership × Created, Updated, Disabled, Deleted (4) | `api-group` | `api-chat`, `api-license`, `api-payment`, `api-destination` and `api-expense`, through fanout exchanges |
 | `group` | GroupInvitation × Created, Updated, Disabled, Deleted, Rejected, Canceled (6) | `api-group` | nobody yet |
 | `group` | `GroupInvitationAcceptedEvent` | `api-group` | `api-user` |
 | `chat` | ChatMessage × Sent, Edited, Deleted, Disabled, Reported (5) | `api-chat` | nobody yet |
@@ -3275,10 +3476,12 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
 | `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `expense` | `ExpenseChangedEvent`: an expense or settlement recorded, changed or deleted, with the trip's travellers, through a fanout exchange | `api-expense` | `api-chat` (sockets, pushes, feed) |
+| `expense` | `ExpenseReminderRequestedEvent`: a creditor's reminder to a debtor | `api-expense` | `api-user` (email) |
 | `chat` | `AssistantRequestedEvent`: a question to Huddle AI from a group's chat, with the chat's recent messages | `api-chat` | `api-destination` |
 | `destination` | `AssistantRepliedEvent`: Huddle AI's answer, READY, FAILED or UNAVAILABLE, with any proposal's ID and summary | `api-destination` | `api-chat` |
 | `destination` | `TravelDocumentsReminderRequestedEvent`: a group admin's reminder to a traveller to enter their travel documents | `api-destination` | `api-user` (email) |
-| `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY` and `TRAVEL_DOCUMENTS_REMINDER` | `api-destination`, `api-user`, `api-chat` | `notification` |
+| `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY`, `TRAVEL_DOCUMENTS_REMINDER` and `EXPENSE_REMINDER` | `api-destination`, `api-user`, `api-chat`, `api-expense` | `notification` |
 
 Messages on a queue with no consumer stay there until one is added.
 
@@ -4277,8 +4480,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-38, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 98 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
+| Root README, "Software requirements" | FR-1 to FR-39, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 105 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as
@@ -4437,21 +4640,22 @@ Each step lands with its coverage gate on, so no module goes back below the bar 
 
 ## Where it stands
 
-Steps 1 to 7 of the rollout are done, and `mvn verify` runs 1,863 tests in about three and a half minutes on a laptop with images cached. Every module with code has its gate on:
+Steps 1 to 7 of the rollout are done. The figures below are each module's own `mvn verify` after the backend gaps work (phases 1 to 7 of `docs/backend-gaps-plan.md`); stripe, api-license and api-payment didn't change in it. Every module with code has its gate on:
 
 | Module | Lines | Branches |
 |---|---|---|
-| common | 99.8% | 96.9% |
+| common | 99.5% | 91.5% |
 | amqp | 100% | 100% |
 | stripe | 100% | 97.6% |
 | api-platform | 100% | 100% |
-| api-group | 100% | 95.4% |
-| api-user | 100% | 96.4% |
+| api-group | 99.8% | 94.3% |
+| api-user | 99.4% | 95.9% |
 | api-license | 99.9% | 93.8% |
 | api-payment | 99.9% | 90.1% |
-| api-chat | 98.7% | 89.3% |
-| api-destination | 98.8% | 85.8% |
-| notification | 93.8% | 94.8% |
+| api-chat | 98.2% | 88.7% |
+| api-destination | 98.1% | 84.7% |
+| api-expense | 97.1% | 83.6% |
+| notification | 93.9% | 95.2% |
 | openai | 100% | 93.0% |
 | api-gateway | 100% | 100% |
 

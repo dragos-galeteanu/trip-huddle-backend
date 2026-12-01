@@ -13,4 +13,6 @@ public class UserDeletedContract {
     public static final String USER_DELETED_PAYMENT_DLQ_NAME = "user.deleted.payment.dlq";
     public static final String USER_DELETED_DESTINATION_QUEUE_NAME = "user.deleted.destination.queue";
     public static final String USER_DELETED_DESTINATION_DLQ_NAME = "user.deleted.destination.dlq";
+    public static final String USER_DELETED_EXPENSE_QUEUE_NAME = "user.deleted.expense.queue";
+    public static final String USER_DELETED_EXPENSE_DLQ_NAME = "user.deleted.expense.dlq";
 }

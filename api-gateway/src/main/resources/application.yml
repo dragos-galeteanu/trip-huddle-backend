@@ -78,6 +78,21 @@ spring:
             - Path=/api-chat/v3/api-docs
           filters:
             - RewritePath=/api-chat/v3/api-docs, /api-docs
+        - id: api-expense
+          uri: lb://API-EXPENSE
+          predicates:
+            - Path=/api/v1/expenses/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: api-expense
+                fallbackUri: forward:/fallback
+        - id: api-expense-swagger
+          uri: lb://API-EXPENSE
+          predicates:
+            - Path=/api-expense/v3/api-docs
+          filters:
+            - RewritePath=/api-expense/v3/api-docs, /api-docs
         - id: api-license
           uri: lb://API-LICENSE
           predicates:
@@ -152,6 +167,8 @@ resilience4j:
       api-group:
         timeoutDuration: 60s
       api-chat:
+        timeoutDuration: 60s
+      api-expense:
         timeoutDuration: 60s
 
 management:

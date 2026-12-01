@@ -13,6 +13,7 @@ The shared reference lists every part of the product relies on: countries, curre
 - As a visitor on the sign-up or pricing page, I see the lists of countries, currencies and languages without an account.
 - As an administrator, I add, correct, disable or delete a country, currency or language.
 - As api-destination, I learn about each new or removed country, so that places can be imported under it.
+- As api-expense, I learn about each new or removed currency, so that expenses are only recorded in active ones.
 - As a developer, I turn a feature on or off with a flag.
 
 ## Main flows
@@ -32,7 +33,7 @@ sequenceDiagram
 
 - **PLT-1** Countries have unique ISO alpha-2, alpha-3 and numeric codes. Currencies and languages have unique codes. The database enforces it.
 - **PLT-2** Reading the lists needs no token; changing them needs Admin or Support.
-- **PLT-3** Countries, currencies and languages publish created, disabled and deleted events. api-destination consumes the country events.
+- **PLT-3** Countries, currencies and languages publish created, disabled and deleted events. api-destination consumes the country events, and api-expense the currency events.
 - **PLT-4** Feature flags are stored by unique key.
 
 ---
@@ -136,7 +137,7 @@ The read routes are listed in `additionalPermitAllMatchers()`, and `anonymousAut
 
 ## Messages
 
-Publishes one event when a country, currency or language is created, disabled or deleted (nine in all), for example `CountryCreatedEvent(countryId, alpha2)`, once its transaction commits, so a rolled-back change sends nothing. Nothing consumes them yet. This service consumes no messages.
+Publishes one event when a country, currency or language is created, disabled or deleted (nine in all), for example `CountryCreatedEvent(countryId, alpha2)`, once its transaction commits, so a rolled-back change sends nothing. Country events go to api-destination's queues. Currency events go to fanout exchanges (`platform.currency.created.exchange` and so on), which feed api-expense's copy of currencies. Language events have no consumer yet. This service consumes no messages.
 
 ## Testing
 

@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -59,6 +60,18 @@ public class TripController {
                                                    Authentication authentication) {
         return new ResponseEntity<>(planService.create(request, SecurityUtils.extractUserId(authentication)),
                 HttpStatus.CREATED);
+    }
+
+    /**
+     * Publish every live plan again, for a service that started keeping a copy after they were made.
+     *
+     * @return how many were published
+     */
+    @PostMapping("/trip-plans/replay")
+    @Operation(summary = "Publish every live plan again, for a new consumer")
+    @PreAuthorize("@TripPolicy.canReplay(authentication)")
+    public ResponseEntity<Map<String, Integer>> replay() {
+        return ResponseEntity.ok(Map.of("published", planService.replayLive()));
     }
 
     /**

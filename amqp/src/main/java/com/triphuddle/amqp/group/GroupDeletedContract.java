@@ -15,4 +15,6 @@ public class GroupDeletedContract {
     public static final String GROUP_DELETED_PAYMENT_DLQ_NAME = "group.deleted.payment.dlq";
     public static final String GROUP_DELETED_DESTINATION_QUEUE_NAME = "group.deleted.destination.queue";
     public static final String GROUP_DELETED_DESTINATION_DLQ_NAME = "group.deleted.destination.dlq";
+    public static final String GROUP_DELETED_EXPENSE_QUEUE_NAME = "group.deleted.expense.queue";
+    public static final String GROUP_DELETED_EXPENSE_DLQ_NAME = "group.deleted.expense.dlq";
 }

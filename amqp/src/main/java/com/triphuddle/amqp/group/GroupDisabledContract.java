@@ -15,4 +15,6 @@ public class GroupDisabledContract {
     public static final String GROUP_DISABLED_PAYMENT_DLQ_NAME = "group.disabled.payment.dlq";
     public static final String GROUP_DISABLED_DESTINATION_QUEUE_NAME = "group.disabled.destination.queue";
     public static final String GROUP_DISABLED_DESTINATION_DLQ_NAME = "group.disabled.destination.dlq";
+    public static final String GROUP_DISABLED_EXPENSE_QUEUE_NAME = "group.disabled.expense.queue";
+    public static final String GROUP_DISABLED_EXPENSE_DLQ_NAME = "group.disabled.expense.dlq";
 }

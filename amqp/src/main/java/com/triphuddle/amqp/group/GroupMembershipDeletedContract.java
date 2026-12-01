@@ -17,4 +17,6 @@ public class GroupMembershipDeletedContract {
             "group.membership.deleted.destination.queue";
     public static final String GROUP_MEMBERSHIP_DELETED_DESTINATION_DLQ_NAME =
             "group.membership.deleted.destination.dlq";
+    public static final String GROUP_MEMBERSHIP_DELETED_EXPENSE_QUEUE_NAME = "group.membership.deleted.expense.queue";
+    public static final String GROUP_MEMBERSHIP_DELETED_EXPENSE_DLQ_NAME = "group.membership.deleted.expense.dlq";
 }

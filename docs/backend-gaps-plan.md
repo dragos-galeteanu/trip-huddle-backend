@@ -25,7 +25,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 - api-platform publishes `Currency*` events.
 - `common` has `BaseStorageConfig`, which chat and destination use for buckets.
 - api-chat's `ItineraryEventListener` is the model for every "event → user topic" listener.
-- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 6 took FR-29 to FR-38, USR-9 to USR-11, DST-11 to DST-16, CHT-9 to CHT-13, GRP-6 and CMN-6, so Phase 7 continues from FR-39 and EXP-1.
+- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 6 took FR-29 to FR-38, USR-9 to USR-11, DST-11 to DST-16, CHT-9 to CHT-13, GRP-6 and CMN-6, and Phase 7 took FR-39, EXP-1 to EXP-6 and CHT-14.
 
 ## Phase 0: product decisions (decided)
 
@@ -363,6 +363,16 @@ Votes and comments are two pull requests on the same base: they share the "follo
 ## Phase 7: api-expense (new service, port 8089)
 
 **Depends on:** Phase 2's plan events. Expenses are free, and currencies come from api-platform (Phase 0, decisions 1 and 2).
+
+> **Built.** Changes from what follows:
+> - api-platform's `Currency*` events went to plain queues nobody read; they now go to fanout exchanges (`PlatformExchanges`), bound to the old queues and to api-expense's `.expense` queues.
+> - One `ExpenseChangedEvent` with an `ExpenseChangeType` replaces the five separate events.
+> - The reminder's push is sent by api-expense; api-user sends only the email.
+> - The replays are `POST /api/v1/destinations/trip-plans/replay` and `POST /api/v1/groups/memberships/replay`, republishing `TripPlanChangedEvent` and `GroupMembershipUpdatedEvent`, which other consumers already take as no change.
+> - A settlement is capped at the smaller of what its payer owes and what its payee is owed in that currency.
+> - Added `GET /plans/{planId}/settlements`, so a trip's settlements can be listed and deleted.
+> - The retention job deletes a closed group's rows outright after 365 days.
+> - No smoke flow: `ExpenseIT` covers "add expense → balances → settle" against a real database, and api-expense joins the smoke stack only so the gateway route is up.
 
 ### Scaffold
 

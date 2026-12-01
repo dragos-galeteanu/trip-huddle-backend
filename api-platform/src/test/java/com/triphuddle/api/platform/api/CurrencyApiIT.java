@@ -7,6 +7,7 @@ import com.triphuddle.amqp.platform.CurrencyDeletedContract;
 import com.triphuddle.amqp.platform.CurrencyDeletedEvent;
 import com.triphuddle.amqp.platform.CurrencyDisabledContract;
 import com.triphuddle.amqp.platform.CurrencyDisabledEvent;
+import com.triphuddle.testsupport.messaging.RecordingMessageProducer.Published;
 import com.triphuddle.api.platform.dto.CreateCurrencyRequest;
 import com.triphuddle.api.platform.dto.UpdateCurrencyRequest;
 import com.triphuddle.api.platform.fixtures.CurrencyFixtures;
@@ -94,9 +95,14 @@ class CurrencyApiIT extends AbstractCrudApiIT<CreateCurrencyRequest, UpdateCurre
         mvc.perform(delete(basePath() + "/" + id + "/disable").with(Caller.ADMIN.request())).andExpect(status().isOk());
         mvc.perform(delete(basePath() + "/" + id).with(Caller.ADMIN.request())).andExpect(status().isOk());
 
-        published.assertPublished(new CurrencyCreatedEvent(id, code), CurrencyCreatedContract.CURRENCY_CREATED_QUEUE_NAME);
-        published.assertPublished(new CurrencyDisabledEvent(id, code), CurrencyDisabledContract.CURRENCY_DISABLED_QUEUE_NAME);
-        published.assertPublished(new CurrencyDeletedEvent(id, code), CurrencyDeletedContract.CURRENCY_DELETED_QUEUE_NAME);
+        // Each once, to its fanout exchange.
+        assertThat(published.published()).contains(
+                new Published(new CurrencyCreatedEvent(id, code),
+                        CurrencyCreatedContract.CURRENCY_CREATED_EXCHANGE_NAME, ""),
+                new Published(new CurrencyDisabledEvent(id, code),
+                        CurrencyDisabledContract.CURRENCY_DISABLED_EXCHANGE_NAME, ""),
+                new Published(new CurrencyDeletedEvent(id, code), CurrencyDeletedContract.CURRENCY_DELETED_EXCHANGE_NAME,
+                        ""));
     }
 
     @Test
