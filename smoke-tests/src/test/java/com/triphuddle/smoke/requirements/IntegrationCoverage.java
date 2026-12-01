@@ -345,6 +345,11 @@ final class IntegrationCoverage {
     void cht16() {
     }
 
+    @Requirement("CHT-17")
+    @CoveredBy({"api-chat:ContactsIT"})
+    void cht17() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {

@@ -454,9 +454,11 @@ class PrivateChatIT extends ChatApiSupport {
         @Test
         void the_list_shows_the_most_recent_chats_first_and_pages_by_cursor() throws Exception {
             UUID ana = user();
-            UUID older = privateChat(ana, user());
-            UUID newer = privateChat(ana, user());
-            UUID group = conversationOfGroup(group(user(), ana));
+            UUID olderFriend = user();
+            UUID newerFriend = user();
+            UUID group = conversationOfGroup(group(user(), ana, olderFriend, newerFriend));
+            UUID older = privateChat(ana, olderFriend);
+            UUID newer = privateChat(ana, newerFriend);
             say(older, ana, "bump");
 
             JsonNode first = body(call(get(CONVERSATIONS + "?limit=2"), Caller.CUSTOMER, ana));

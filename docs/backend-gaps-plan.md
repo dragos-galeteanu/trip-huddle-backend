@@ -567,6 +567,13 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 ## Phase 12: finding people to chat with (chat)
 
+> **Built.** Changes from what follows:
+> - The rule is checked in `ConversationService.openPrivate`, not the policy, so the refusal can say why: `422` `NO_SHARED_GROUP`. Only a new chat is checked; one already started opens as before.
+> - "Staff" here is Admin and Support, who can write; Inspector only reads.
+> - A shared group chat must be active: both members still in it, the chat neither deleted nor read-only (a disabled or deleted group).
+> - Contacts are gathered whole and paged in memory by user ID, as groups are small; there is no search by name.
+> - The tests' `privateChat` helper first gives the pair a group chat in common, written straight to the tables, so the other tests keep their meaning.
+
 - **Contacts:** `GET /api/v1/chats/contacts?cursor=&limit=` returns the user IDs who share an active group chat with the caller, minus blocks either way, with the groups they share. The app gets names and pictures from `/api/v1/users/batch` and filters by name itself; no server-side name search, so no directory of all users.
 - **Private chats (decision B):** `ConversationPolicy.canCreate` requires a shared active group chat, or the caller to be staff. A chat that already exists still opens.
 - **Requirement:** CHT-17 (private chats start only between people who share a group).

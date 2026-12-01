@@ -5,6 +5,7 @@ import com.triphuddle.api.chat.dto.ConversationResponse;
 import com.triphuddle.api.chat.dto.CreatePrivateConversationRequest;
 import com.triphuddle.api.chat.dto.MarkConversationReadRequest;
 import com.triphuddle.api.chat.dto.MuteConversationRequest;
+import com.triphuddle.api.chat.security.ConversationAuthorizationPolicy;
 import com.triphuddle.api.chat.service.ConversationService;
 import com.triphuddle.common.dto.CursorPaginated;
 import com.triphuddle.common.security.SecurityUtils;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public class ConversationController {
 
     private final ConversationService conversationService;
+    private final ConversationAuthorizationPolicy conversationPolicy;
 
     /**
      * Get the caller's conversations, most recently active first.
@@ -57,7 +59,8 @@ public class ConversationController {
     @PreAuthorize("@ConversationPolicy.canCreate(authentication, #request)")
     public ResponseEntity<ConversationResponse> openPrivate(
             @Valid @RequestBody CreatePrivateConversationRequest request, Authentication authentication) {
-        return ResponseEntity.ok(conversationService.openPrivate(SecurityUtils.extractUserId(authentication), request));
+        return ResponseEntity.ok(conversationService.openPrivate(SecurityUtils.extractUserId(authentication), request,
+                conversationPolicy.isAdminOrSupport(authentication)));
     }
 
     /**

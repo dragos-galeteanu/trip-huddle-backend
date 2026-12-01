@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -103,9 +104,39 @@ abstract class ChatApiSupport {
         return jdbc.queryForObject("select id from conversations where group_id = ?", UUID.class, groupId);
     }
 
+    /**
+     * The private chat between two users, who are first given a group chat in common if they have none, as a new
+     * private chat needs one. That group chat is written straight to the tables, without events, and sorts last.
+     */
     UUID privateChat(UUID caller, UUID other) throws Exception {
+        acquaint(caller, other);
         return idOf(body(call(post(CONVERSATIONS + "/private"), Caller.CUSTOMER, caller,
                 Map.of("userId", other)).andExpect(status().isOk())));
+    }
+
+    void acquaint(UUID user, UUID other) {
+        Boolean shared = jdbc.queryForObject("""
+                select exists (select 1 from conversation_participants a
+                  join conversation_participants b on b.conversation_id = a.conversation_id
+                  join conversations c on c.id = a.conversation_id
+                  where a.user_id = ? and b.user_id = ? and a.left_at is null and b.left_at is null
+                    and c.type = 'GROUP' and c.deleted_at is null and c.read_only_at is null)
+                """, Boolean.class, user, other);
+        if (Boolean.TRUE.equals(shared)) {
+            return;
+        }
+        UUID conversationId = UUID.randomUUID();
+        jdbc.update("""
+                insert into conversations (id, created_at, updated_at, group_id, name, type)
+                values (?, now(), now(), ?, 'Acquaintances', 'GROUP')
+                """, conversationId, UUID.randomUUID());
+        for (UUID member : List.of(user, other)) {
+            jdbc.update("""
+                    insert into conversation_participants (id, created_at, updated_at, is_muted, joined_at,
+                      last_activity_at, role, unread_count, user_id, conversation_id)
+                    values (?, now(), now(), false, now(), timestamp '2000-01-01 00:00:00+00', 'MEMBER', 0, ?, ?)
+                    """, UUID.randomUUID(), member, conversationId);
+        }
     }
 
     /** Sends a message and returns its ID. */

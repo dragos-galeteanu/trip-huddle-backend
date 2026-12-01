@@ -20,6 +20,9 @@ public final class ChatErrorCodes {
     // the other user is disabled or deleted.
     public static final String USER_UNAVAILABLE = "USER_UNAVAILABLE";
 
+    // A private chat was opened with someone who shares no group with the caller.
+    public static final String NO_SHARED_GROUP = "NO_SHARED_GROUP";
+
     private ChatErrorCodes() {
     }
 }

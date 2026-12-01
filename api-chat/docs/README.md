@@ -11,6 +11,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 ## User stories
 
 - As a traveller, I open a private chat with someone, or write in my group's chat, and see replies, typing and read receipts live.
+- As a traveller, I pick whom to message from the people in my groups, and strangers can't start a chat with me.
 - As a traveller, I send photos and files, edit or delete my messages, and react to others'.
 - As a traveller, I mute a chat, block a person, or report a message.
 - As a group admin, I delete anyone's message in my group's chat.
@@ -63,6 +64,7 @@ sequenceDiagram
 - **CHT-14** A change to a trip's expenses reaches its travellers' topics only, a new expense on a group's trip is pushed with the same exclusions as a trip comment, and new expenses and settlements enter the activity feed.
 - **CHT-15** Plan changes, deletions and itineraries asked for enter the activity feed, a trip's plan changes within the same 10 minutes as one entry naming the latest to change it, and trip entries carry the titles of the plan and of the item, destination or proposal they concern.
 - **CHT-16** Huddle AI's message shows its proposal's status: `PROPOSED`, then the first outcome api-destination publishes (applied, rejected, stale or expired), which nothing changes after. Each user can read how many questions they have left today.
+- **CHT-17** A user's contacts are those who share an active group chat with them, without blocks either way or inactive users, and only contacts may start a new private chat with each other; Admin and Support may start one with anyone, and a chat already started still opens.
 
 ---
 
@@ -193,6 +195,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_message_report_open
 - **Retries**: the client sends a `clientMessageId` with each message; sending again with the same one returns the first message instead of posting twice.
 - **Blocks** apply to private chats: neither side can send or open the chat. In group chats a blocked user's messages are still shown, but they trigger no push to the blocker.
 - **Disabled or deleted users** cannot send, and nobody can open a new private chat with them.
+- **Who may start a private chat:** a new one only with someone who shares an active group chat with the caller (both active members, the chat neither deleted nor read-only), otherwise `422` `NO_SHARED_GROUP`. Admin and Support may start one with anyone. A chat that already exists still opens after the pair stop sharing a group. There is no search of all users: `GET /api/v1/chats/contacts` lists the caller's contacts, and the app names them through api-user's batch read and filters by name itself.
 - **Mute** stops push notifications for a conversation, indefinitely or until `mutedUntil`.
 - **Reports**: anyone who can read a message may report it, once while the report is open. Admin, Support and Inspector review reports and may remove the message. Messages in support chats and system messages cannot be reported.
 - **Message kinds**: `USER` messages are written by participants. `SYSTEM` messages record changes to a support ticket; they carry a `systemEvent` for clients to render in their own language, and nobody can edit, delete or react to them. `INTERNAL_NOTE` messages are written by staff in a support chat and never reach the customer: not in the history, events, pushes, unread counts or the conversation's last message.
@@ -242,7 +245,8 @@ All need a Firebase token. "Participants" includes those who left, for reading t
 | Method and path | Who may call it |
 |---|---|
 | `GET /api/v1/chats/conversations?cursor=&limit=&type=` | any signed-in user (their own) |
-| `POST /api/v1/chats/conversations/private` `{userId}` | any signed-in user |
+| `POST /api/v1/chats/conversations/private` `{userId}` | any signed-in user, for a new chat only with someone from one of their groups; Admin and Support with anyone |
+| `GET /api/v1/chats/contacts?cursor=&limit=` | any signed-in user: `[{userId, groupIds}]`, everyone sharing an active group chat with them, without blocks either way or disabled and deleted users, by user ID |
 | `GET /api/v1/chats/conversations/{id}` | participants |
 | `GET /api/v1/chats/assistant/allowance` | any signed-in user, for themselves (see Huddle AI) |
 | `PUT /api/v1/chats/conversations/{id}/mute` `{isMuted, mutedUntil}` | participants, except customers of a support chat |
@@ -391,6 +395,7 @@ Every error has the body and general codes described in [common](../../common/do
 | `ASSISTANT_DAILY_LIMIT` | 429 | asking Huddle AI more than `app.chat.assistant.max-requests-per-user-per-day` times today |
 | `CONVERSATION_READ_ONLY` | 422 | sending to a conversation that no longer takes messages |
 | `USER_UNAVAILABLE` | 422 | messaging a user who was disabled or deleted |
+| `NO_SHARED_GROUP` | 422 | starting a new private chat with someone who shares no active group chat with the caller |
 
 A block between the two is refused with 403 `ACCESS_DENIED`.
 
@@ -445,6 +450,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 `mvn test` runs the unit tests, with no Docker: the authorization policies and `ChatAccess` (who is a participant, who sees which message), attachments against a mocked Storage, the event publisher's after-commit delivery, the STOMP subscription rule for the support queue, the auto-close job's batching, message previews and the architecture rules. `mvn verify` adds the integration tests, against Postgres and MongoDB in Testcontainers, with Flyway building the schema and Hibernate validating it. RabbitMQ and the STOMP broker are replaced by recorders, so each test checks what was published and which user's topic got which event; users and groups are seeded the way api-user and api-group announce them.
 
 - `PrivateChatIT`: one chat per pair, sending with replays, the size limits, replies, blocks, inactive users, edits, deletes, reactions, read receipts, mutes, pushes and cursor pages (CHT-1, CHT-2, CHT-3, and the pagination of CHT-8). The STOMP relay itself is left to the smoke tests.
+- `ContactsIT`: contacts from shared group chats and who is left out, paging, a new private chat needing a shared group, an old one still opening, and staff (CHT-17). The other tests' private chats come from `ChatApiSupport.privateChat`, which first gives the pair a group chat in common, written straight to the tables.
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).

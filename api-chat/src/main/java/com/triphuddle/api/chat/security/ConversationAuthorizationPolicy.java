@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 /**
- * Any signed-in user lists their own conversations and opens private chats; participants see a conversation.
+ * Any signed-in user lists their own conversations and opens private chats (a new one only with someone from one of
+ * their groups, which the service checks, unless they are Admin or Support); participants see a conversation.
  */
 @Component("ConversationPolicy")
 @RequiredArgsConstructor

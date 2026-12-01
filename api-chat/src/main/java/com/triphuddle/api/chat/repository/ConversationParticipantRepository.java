@@ -139,4 +139,37 @@ public interface ConversationParticipantRepository extends BaseJpaRepository<Con
             where p.conversation.id = :conversationId and p.leftAt is null
             """)
     int markAllLeft(@Param("conversationId") UUID conversationId, @Param("leftAt") Instant leftAt);
+
+    /**
+     * Find everyone who is in a group chat with a user: active members both, of a chat that still takes messages.
+     *
+     * @param userId the user
+     * @return one row per other member and group they share
+     */
+    @Query("""
+            select new com.triphuddle.api.chat.repository.GroupContactRow(other.userId, c.groupId)
+            from ConversationParticipant me join me.conversation c, ConversationParticipant other
+            where me.userId = :userId and other.conversation = c and other.userId <> :userId
+              and me.leftAt is null and other.leftAt is null
+              and c.type = com.triphuddle.api.chat.entity.ConversationType.GROUP
+              and c.deletedAt is null and c.readOnlyAt is null
+            """)
+    List<GroupContactRow> findGroupContacts(@Param("userId") UUID userId);
+
+    /**
+     * Check if two users are both active members of a group chat that still takes messages.
+     *
+     * @param userId one user
+     * @param otherUserId the other
+     * @return true if they share one
+     */
+    @Query("""
+            select count(me) > 0
+            from ConversationParticipant me join me.conversation c, ConversationParticipant other
+            where me.userId = :userId and other.conversation = c and other.userId = :otherUserId
+              and me.leftAt is null and other.leftAt is null
+              and c.type = com.triphuddle.api.chat.entity.ConversationType.GROUP
+              and c.deletedAt is null and c.readOnlyAt is null
+            """)
+    boolean sharesGroupChat(@Param("userId") UUID userId, @Param("otherUserId") UUID otherUserId);
 }

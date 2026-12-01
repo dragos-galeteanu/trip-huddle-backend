@@ -141,9 +141,12 @@ public class ConversationService {
      *
      * @param callerId the ID of the caller
      * @param request the other user
+     * @param isStaff true for Admin and Support, who may start a chat with anyone
      * @return the conversation
+     * @throws BusinessRuleException NO_SHARED_GROUP when a new chat would be with someone who shares no group
      */
-    public ConversationResponse openPrivate(UUID callerId, CreatePrivateConversationRequest request) {
+    public ConversationResponse openPrivate(UUID callerId, CreatePrivateConversationRequest request,
+                                            boolean isStaff) {
         UUID otherUserId = request.getUserId();
         if (otherUserId.equals(callerId)) {
             throw new IllegalStateException("You cannot open a chat with yourself");
@@ -158,8 +161,14 @@ public class ConversationService {
         String privateKey = privateKey(callerId, otherUserId);
         // Two users opening the chat at the same moment race on the unique key; the loser gets a 422
         // and finds the conversation on retry.
-        Conversation conversation = conversationRepository.findByPrivateKey(privateKey)
-                .orElseGet(() -> createPrivate(privateKey, callerId, otherUserId));
+        Conversation conversation = conversationRepository.findByPrivateKey(privateKey).orElseGet(() -> {
+            // Only a new chat needs a shared group: one already started still opens after the group is gone.
+            if (!isStaff && !participantRepository.sharesGroupChat(callerId, otherUserId)) {
+                throw new BusinessRuleException(ChatErrorCodes.NO_SHARED_GROUP,
+                        "You can start a chat only with someone from one of your groups");
+            }
+            return createPrivate(privateKey, callerId, otherUserId);
+        });
 
         return toResponse(requireParticipant(conversation.getId(), callerId));
     }
