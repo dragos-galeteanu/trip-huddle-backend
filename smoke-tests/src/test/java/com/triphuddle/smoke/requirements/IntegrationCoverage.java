@@ -149,6 +149,11 @@ final class IntegrationCoverage {
     void usr12() {
     }
 
+    @Requirement({"FR-43", "USR-13"})
+    @CoveredBy({"api-user:NotificationSettingsIT", "api-user:EmailingListenersTest"})
+    void usr13() {
+    }
+
     @Requirement("GRP-1")
     @CoveredBy({"api-group:GroupApiIT", "api-group:GroupMembershipServiceTest"})
     void grp1() {
@@ -457,6 +462,11 @@ final class IntegrationCoverage {
     void dst19() {
     }
 
+    @Requirement({"FR-42", "DST-20"})
+    @CoveredBy({"api-destination:ShareIT"})
+    void dst20() {
+    }
+
     @Requirement({"FR-39", "EXP-1"})
     @CoveredBy({"api-expense:SplitCalculatorTest", "api-expense:ExpenseIT"})
     void exp1() {
@@ -510,6 +520,11 @@ final class IntegrationCoverage {
     @Requirement("NTF-5")
     @CoveredBy({"notification:NotificationIT"})
     void ntf5() {
+    }
+
+    @Requirement("NTF-6")
+    @CoveredBy({"notification:NotificationIT", "notification:PushServiceTest", "notification:PushOptOutServiceTest"})
+    void ntf6() {
     }
 
     @Requirement("AI-1")

@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                                  month, e.g. {@code AI_ITINERARIES_PER_MONTH: 10}; {@code unlimited} for no limit
  * @param pendingTimeoutMinutes how long an itinerary may take before it is marked failed
  * @param planUrl the plan's page in the frontend, linked from notifications; {@code {planId}} is replaced
+ * @param shareUrl the frontend's page for an itinerary's public link; {@code {token}} is replaced
  */
 @ConfigurationProperties(prefix = "app.destination.trips")
 public record TripProperties(
@@ -20,7 +21,8 @@ public record TripProperties(
         int candidatesPerPlace,
         String itineraryQuotaEntitlement,
         int pendingTimeoutMinutes,
-        String planUrl
+        String planUrl,
+        String shareUrl
 ) {
 
     public TripProperties {
@@ -31,5 +33,6 @@ public record TripProperties(
                 ? "AI_ITINERARIES_PER_MONTH" : itineraryQuotaEntitlement;
         pendingTimeoutMinutes = pendingTimeoutMinutes <= 0 ? 30 : pendingTimeoutMinutes;
         planUrl = planUrl == null || planUrl.isBlank() ? "http://localhost:3000/trips/{planId}" : planUrl;
+        shareUrl = shareUrl == null || shareUrl.isBlank() ? "http://localhost:3000/shared/{token}" : shareUrl;
     }
 }

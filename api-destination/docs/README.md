@@ -21,6 +21,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 - As a traveller or group member, I make a trip plan with dates, destinations, must-sees, travellers, budget, pace and interests.
 - As a traveller, I get an AI itinerary for it, and I'm told by push, email and in the app when it's ready.
 - As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
+- As a traveller, I share our itinerary with someone outside the trip by a link they open without an account, and take the link back when I want.
 - As a traveller, I have one day rewritten, or reorder, add and remove items myself.
 - As a traveller, I see my fellow travellers' changes to the trip live.
 - As a traveller, I vote items and destinations up or down, see how the others voted, and see what I haven't voted on yet.
@@ -50,7 +51,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 
 ## Requirements
 
-- **DST-1** Every route but `/me/access` needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
+- **DST-1** Every route but `/me/access` and a shared itinerary's link needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
 - **DST-2** Places form a tree under each country. Slugs, Wikidata IDs and OSM IDs are unique. Merged places answer with their target, and hidden ones are for staff only.
 - **DST-3** Imports load regions, cities above a population threshold, and notable places with photos whose licences allow reuse. Wikimedia's limits are respected with pacing and retries.
 - **DST-4** Text search matches every name in any language, ignoring accents and forgiving typos. Points rank by distance; otherwise featured and populous places come first.
@@ -69,6 +70,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 - **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
 - **DST-19** A plan's proposals are listed newest first by status to whoever reads the plan, and every outcome (applied, rejected, stale, expired) is published once, with the proposal, to the plan's travellers.
+- **DST-20** A traveller shares a written itinerary by one public link, the same each time asked, which anyone opens without signing in. It shows the trip as it is now (title, dates, destinations, days and items) and never its travellers, notes, budget, votes or comments. Any traveller revokes it; a revoked link, or one to a deleted plan or itinerary, opens nothing.
 
 ---
 
@@ -122,6 +124,9 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /api/v1/destinations/categories` | licensed users, staff |
 | `POST`, `PUT`, `DELETE /api/v1/destinations/categories` | Admin, Support |
 | `GET /api/v1/destinations/me/access` | any signed-in user, for themselves and their groups (see [Access](#access)) |
+| `POST /itineraries/{id}/share`, `DELETE /itineraries/{id}/share` | its travellers: get the public link (made on first use, the same afterwards) or revoke it; `422` `ITINERARY_NOT_READY` unless it is written |
+| `GET /itineraries/{id}/share` | its travellers, staff: the live link `{token, url, createdBy, createdAt}`; `404` when there is none |
+| `GET /api/v1/destinations/shared-itineraries/{token}` | anyone, without a token or license (see [Sharing](#sharing)) |
 | `POST /api/v1/destinations/trip-plans` | licensed users; with `groupId`, members of a licensed group |
 | `GET /trip-plans/mine`, `GET /trip-plans/groups/{groupId}` | the user; the group's licensed members, staff |
 | `GET`, `PUT /trip-plans/{id}` | its travellers; staff read |
@@ -281,6 +286,15 @@ Each place has three sections, each generated in each language on its own and sh
 
 api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some types in the activity feed (see its docs).
 
+## Sharing
+
+A traveller shares a written itinerary with people outside the trip through a public link.
+
+- **The link:** `POST /itineraries/{id}/share` returns `{token, url, createdBy, createdAt}`, where `url` is `share-url` with the token (`http://localhost:3000/shared/{token}`). The token is 32 random bytes, URL-safe, kept in `destination_itinerary_shares`. An itinerary has one live link (a partial unique index), so asking again returns it. `DELETE` revokes it, and sharing again afterwards makes a new one.
+- **Reading it:** `GET /api/v1/destinations/shared-itineraries/{token}` needs no token and no license; the gateway and this service let it through, and the link's token is the credential. It returns `{planTitle, startDate, endDate, destinations, summary, days: [{dayNumber, date, title, summary, items: [{timeOfDay, title, description, place, durationMinutes, tips}]}], version, updatedAt}`: the itinerary as it is now, edits included.
+- **Left out:** the travellers and who asked, the plan's notes, budget, interests and group, votes and comments, and hidden or deleted places.
+- **Gone:** a revoked link, or one whose itinerary or plan was deleted, answers `404`.
+
 ## Votes and comments
 
 **Votes:** a traveller votes an item of any of the plan's itineraries (`ITINERARY_ITEM`), one of the plan's destinations (`PLAN_PLACE`, by place ID), or an open Huddle AI proposal of the plan (`PROPOSAL`), up (1) or down (-1).
@@ -439,6 +453,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 | `app.destination.content.*` | | see `application.yml` | freshness per section, retry and timeout delays, refresh batch |
 | `app.destination.trips.itinerary-quota-entitlement` | `DESTINATION_ITINERARY_QUOTA_ENTITLEMENT` | `AI_ITINERARIES_PER_MONTH` | the entitlement holding the monthly itinerary quota |
 | `app.destination.trips.plan-url` | `DESTINATION_PLAN_URL` | `http://localhost:3000/trips/{planId}` | the plan's page, linked from push and email |
+| `app.destination.trips.share-url` | `DESTINATION_SHARE_URL` | `http://localhost:3000/shared/{token}` | the page an itinerary's public link opens |
 | `app.destination.visas.dataset-url` | `DESTINATION_VISA_DATASET_URL` | the passport-index tidy ISO2 CSV | where the visa rules are downloaded from |
 | `app.destination.visas.*` | | see `application.yml` | full-import threshold, guidance freshness, retry and timeouts |
 | `app.destination.social.*` | | see `application.yml` | reports that hide a review or an itinerary comment, question length and timeout |
@@ -451,6 +466,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 `mvn test` runs the unit tests, with no Docker: the Wikidata and Commons clients and the visa dataset download against mocked HTTP (parsing, pacing, retries, the licence filter), the visa dataset parser, entitlement and quota parsing, quota months (`QuotaPeriodTest`), the destination policy, import naming and the architecture rules. `mvn verify` adds the integration tests, against the project's PostGIS and pgvector image (built once from `docker/postgres` as `triphuddle/postgres-test`; failsafe passes it to test-support), with Flyway building the schema and Hibernate validating it. Wikimedia and the visa dataset are mocks, the clock can be moved, RabbitMQ is replaced by a recorder, and the AI worker is answered by hand through `AiReplyListener`:
 
 - `PlacesIT`: access with the user's or the group's license and its 48 hours of grace (DST-1); the tree, unique slugs and IDs, moves, merges, hiding and deleting (DST-2); search by any name, accents and typos, distance, map areas, subtrees and ranking (DST-4).
+- `ShareIT`: sharing, the same link again, reading it without signing in and without people or notes, the itinerary as it is now, revoking, deleted plans, who may share, and unwritten itineraries (DST-20).
 - `AccessIT`: the caller's own access and this month's itineraries, each of their groups' and never another's, unlimited and missing quotas, the grace and its end (DST-17).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).

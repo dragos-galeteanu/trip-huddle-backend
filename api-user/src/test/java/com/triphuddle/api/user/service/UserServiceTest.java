@@ -78,6 +78,9 @@ class UserServiceTest {
     @Mock
     UserPictureService pictureService;
 
+    @Mock
+    NotificationSettingsService notificationSettingsService;
+
     @Spy
     UserMapper userMapper = Mappers.getMapper(UserMapper.class);
 
@@ -235,6 +238,7 @@ class UserServiceTest {
 
             assertThat(userService.delete(user.getId()).deletedAt()).isNotNull();
             then(travelDocumentService).should().deleteForUser(user.getId());
+            then(notificationSettingsService).should().deleteForUser(user.getId());
             then(messageProducer).should().publishAfterCommit(new UserDeletedEvent(user.getId()),
                     UserDeletedContract.USER_DELETED_EXCHANGE_NAME, "");
         }

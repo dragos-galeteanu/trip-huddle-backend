@@ -64,6 +64,7 @@ public class SecurityConfig {
                                     "/api/v1/licenses",
                                     "/api/v1/licenses/*",
                                     "/api/v1/licenses/*/price").permitAll()
+                            .pathMatchers(HttpMethod.GET, "/api/v1/destinations/shared-itineraries/*").permitAll()
                             .pathMatchers(HttpMethod.POST,
                                     "/api/v1/groups/invitations/accept",
                                     "/api/v1/groups/invitations/reject").permitAll()

@@ -5,9 +5,11 @@ import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedContract;
 import com.triphuddle.amqp.destination.TravelDocumentsReminderRequestedEvent;
 import com.triphuddle.amqp.notification.NotificationEmailContract;
 import com.triphuddle.amqp.notification.NotificationEmailType;
+import com.triphuddle.amqp.notification.NotificationType;
 import com.triphuddle.amqp.notification.SendEmailRequest;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.repository.UserRepository;
+import com.triphuddle.api.user.service.NotificationSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -32,6 +34,7 @@ public class TravelDocumentsReminderListener {
 
     private final UserRepository userRepository;
     private final RabbitMQMessageProducer messageProducer;
+    private final NotificationSettingsService notificationSettings;
 
     @Value("${app.frontend-url}")
     private String frontendUrl;
@@ -46,7 +49,8 @@ public class TravelDocumentsReminderListener {
     public void onReminderRequested(TravelDocumentsReminderRequestedEvent event) {
         log.info("Received travel documents reminder [planId={}, userId={}]", event.planId(), event.userId());
         Optional<User> user = userRepository.findByIdAndDeletedAtIsNullAndDisabledAtIsNull(event.userId())
-                .filter(User::isEmailVerified);
+                .filter(User::isEmailVerified)
+                .filter(found -> notificationSettings.isEmailEnabled(found.getId(), NotificationType.TRAVEL_DOCUMENTS_REMINDER));
         if (user.isEmpty()) {
             log.info("No verified user to remind about travel documents [userId={}]", event.userId());
             return;

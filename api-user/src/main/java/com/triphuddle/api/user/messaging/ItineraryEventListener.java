@@ -5,9 +5,11 @@ import com.triphuddle.amqp.destination.ItineraryFinishedContract;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
 import com.triphuddle.amqp.notification.NotificationEmailContract;
 import com.triphuddle.amqp.notification.NotificationEmailType;
+import com.triphuddle.amqp.notification.NotificationType;
 import com.triphuddle.amqp.notification.SendEmailRequest;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.repository.UserRepository;
+import com.triphuddle.api.user.service.NotificationSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -31,6 +33,7 @@ public class ItineraryEventListener {
 
     private final UserRepository userRepository;
     private final RabbitMQMessageProducer messageProducer;
+    private final NotificationSettingsService notificationSettings;
 
     /**
      * Email the requester a link to their itinerary; a failed one only shows in the app.
@@ -45,7 +48,8 @@ public class ItineraryEventListener {
             return;
         }
         Optional<User> user = userRepository.findByIdAndDeletedAtIsNullAndDisabledAtIsNull(event.requestedByUserId())
-                .filter(User::isEmailVerified);
+                .filter(User::isEmailVerified)
+                .filter(found -> notificationSettings.isEmailEnabled(found.getId(), NotificationType.ITINERARY_FINISHED));
         if (user.isEmpty()) {
             log.info("No verified user to email about itinerary [itineraryId={}]", event.itineraryId());
             return;

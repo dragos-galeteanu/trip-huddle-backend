@@ -27,6 +27,7 @@ The backend's post office. Other services ask it to send an email of a given typ
 - **NTF-3** A device token belongs to one app install and moves with it to another account. Tokens FCM rejects are forgotten.
 - **NTF-4** Pushes go out 500 tokens at a time. Only a failure of the whole call is retried, so no device gets a push twice.
 - **NTF-5** It has no HTTP API; everything arrives over RabbitMQ.
+- **NTF-6** A push whose `data.type` a recipient turned off in their settings doesn't reach them; one everyone turned off isn't sent. The latest settings win, whatever order they arrive in.
 
 ---
 
@@ -96,6 +97,7 @@ sequenceDiagram
     participant F as Firebase Cloud Messaging
     CH->>Q: SendPushRequest(recipientUserIds, title, body, data)
     Q->>P: deliver
+    P->>P: leave out recipients who turned this data.type off
     P->>P: look up the recipients' device tokens
     P->>F: sendEachForMulticast, 500 tokens at a time
     F-->>P: result per token
@@ -105,6 +107,7 @@ sequenceDiagram
 - A token belongs to one app install. If another account registers it, it moves to that account.
 - Only a failure of the whole FCM call is retried. A retry would push again to every device that already got it, so single tokens failing are not.
 - With `firebase.enabled=false`, push requests are logged and dropped.
+- **Turned off:** api-user publishes `UserNotificationSettingsUpdatedEvent` when a user changes which notifications they get. This service keeps the push kinds each user turned off (collection `push_opt_outs`, one document per user, the newest `changedAt` winning; none turned off removes it) and leaves those users out of any push whose `data.type` is one of them. A push without a `data.type` goes to everyone.
 
 ## Adding an email
 
@@ -123,6 +126,6 @@ sequenceDiagram
 
 ## Testing
 
-`mvn test` runs the unit tests, with no Docker: every email type rendered from its template with the values its senders put in, and again without the optional ones, attachments, pushes in batches of 500 with rejected tokens forgotten (NTF-1, NTF-3, NTF-4), and the architecture rules. `mvn verify` adds `NotificationIT`, against a real RabbitMQ and MongoDB in Testcontainers, with the mail sender and FCM replaced by mocks: emails and pushes taken off their queues, mail-server and FCM failures tried three times and then dead-lettered, failures that will never pass dead-lettered after one try (NTF-2), and device tokens moving between accounts (NTF-3).
+`mvn test` runs the unit tests, with no Docker: every email type rendered from its template with the values its senders put in, and again without the optional ones, attachments, pushes in batches of 500 with rejected tokens forgotten (NTF-1, NTF-3, NTF-4), and the architecture rules. `mvn verify` adds `NotificationIT`, against a real RabbitMQ and MongoDB in Testcontainers, with the mail sender and FCM replaced by mocks: emails and pushes taken off their queues, mail-server and FCM failures tried three times and then dead-lettered, failures that will never pass dead-lettered after one try (NTF-2), and device tokens moving between accounts (NTF-3), and a user who turned a kind of push off getting none of it but the others (NTF-6). `PushOptOutServiceTest` checks that late settings don't undo newer ones.
 
 Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together. `FirebaseMessagingConfig` is the only class left out: it needs real Google credentials.

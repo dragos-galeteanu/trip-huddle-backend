@@ -60,6 +60,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
     private final RabbitMQMessageProducer messageProducer;
     private final UserTravelDocumentService travelDocumentService;
     private final UserPictureService pictureService;
+    private final NotificationSettingsService notificationSettingsService;
 
     static final int MAX_SUMMARIES = 100;
 
@@ -330,6 +331,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
         log.info("User deleted [id={}]", saved.getId());
         travelDocumentService.deleteForUser(saved.getId());
         pictureService.deleteForUser(saved.getId());
+        notificationSettingsService.deleteForUser(saved.getId());
 
         UserDeletedEvent event = new UserDeletedEvent(saved.getId());
         // Once, to the fanout exchange; each consuming service has its own queue bound to it.

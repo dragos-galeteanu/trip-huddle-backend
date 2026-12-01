@@ -15,12 +15,14 @@ import com.triphuddle.amqp.license.LicenseSubscriptionRenewalDueEvent;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.amqp.notification.NotificationEmailContract;
 import com.triphuddle.amqp.notification.NotificationEmailType;
+import com.triphuddle.amqp.notification.NotificationType;
 import com.triphuddle.amqp.notification.SendEmailRequest;
 import com.triphuddle.amqp.user.UserMatchedToGroupInvitationContract;
 import com.triphuddle.amqp.user.UserMatchedToGroupInvitationEvent;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.fixtures.UserFixtures;
 import com.triphuddle.api.user.repository.UserRepository;
+import com.triphuddle.api.user.service.NotificationSettingsService;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,6 +51,9 @@ class EmailingListenersTest {
 
     private final UserRepository users = mock(UserRepository.class);
     private final RabbitMQMessageProducer producer = mock(RabbitMQMessageProducer.class);
+    // Every email is on unless a test turns one off.
+    private final NotificationSettingsService settings = mock(NotificationSettingsService.class,
+            invocation -> invocation.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null);
     private final User verified = UserFixtures.verifiedUser();
     private final User unverified = UserFixtures.user();
 
@@ -93,7 +98,7 @@ class EmailingListenersTest {
     @Nested
     class Itineraries {
 
-        private final ItineraryEventListener listener = new ItineraryEventListener(users, producer);
+        private final ItineraryEventListener listener = new ItineraryEventListener(users, producer, settings);
 
         private ItineraryFinishedEvent finished(String status, UUID requestedBy) {
             return new ItineraryFinishedEvent(UUID.randomUUID(), UUID.randomUUID(), "Lisbon", status, List.of(),
@@ -128,7 +133,8 @@ class EmailingListenersTest {
     @Nested
     class TravelDocumentsReminders {
 
-        private final TravelDocumentsReminderListener listener = new TravelDocumentsReminderListener(users, producer);
+        private final TravelDocumentsReminderListener listener =
+                new TravelDocumentsReminderListener(users, producer, settings);
 
         TravelDocumentsReminders() {
             ReflectionTestUtils.setField(listener, "frontendUrl", "https://app.example");
@@ -162,12 +168,23 @@ class EmailingListenersTest {
 
             then(producer).shouldHaveNoInteractions();
         }
+
+        @Test
+        void sendsNothingToATravellerWhoTurnedThisEmailOff() {
+            givenActive(verified);
+            given(settings.isEmailEnabled(verified.getId(), NotificationType.TRAVEL_DOCUMENTS_REMINDER))
+                    .willReturn(false);
+
+            listener.onReminderRequested(reminder(verified.getId()));
+
+            then(producer).shouldHaveNoInteractions();
+        }
     }
 
     @Nested
     class ExpenseReminders {
 
-        private final ExpenseReminderListener listener = new ExpenseReminderListener(users, producer);
+        private final ExpenseReminderListener listener = new ExpenseReminderListener(users, producer, settings);
         private final User creditor = UserFixtures.verifiedUser();
 
         ExpenseReminders() {

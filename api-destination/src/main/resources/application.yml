@@ -68,6 +68,8 @@ app:
       pending-timeout-minutes: 30
       # The plan's page in the frontend, linked from push and email.
       plan-url: ${DESTINATION_PLAN_URL:http://localhost:3000/trips/{planId}}
+      # The frontend page that shows an itinerary's public link.
+      share-url: ${DESTINATION_SHARE_URL:http://localhost:3000/shared/{token}}
     visas:
       # The passport-index dataset (MIT), with ISO 3166-1 alpha-2 codes. Its original repository was archived in
       # January 2025; point this at a maintained fork in the same format for newer rules.

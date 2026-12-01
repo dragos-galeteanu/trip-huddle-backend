@@ -5,9 +5,11 @@ import com.triphuddle.amqp.expense.ExpenseReminderRequestedContract;
 import com.triphuddle.amqp.expense.ExpenseReminderRequestedEvent;
 import com.triphuddle.amqp.notification.NotificationEmailContract;
 import com.triphuddle.amqp.notification.NotificationEmailType;
+import com.triphuddle.amqp.notification.NotificationType;
 import com.triphuddle.amqp.notification.SendEmailRequest;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.repository.UserRepository;
+import com.triphuddle.api.user.service.NotificationSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -28,6 +30,7 @@ public class ExpenseReminderListener {
 
     private final UserRepository userRepository;
     private final RabbitMQMessageProducer messageProducer;
+    private final NotificationSettingsService notificationSettings;
 
     @Value("${app.frontend-url}")
     private String frontendUrl;
@@ -42,7 +45,8 @@ public class ExpenseReminderListener {
     public void onReminderRequested(ExpenseReminderRequestedEvent event) {
         log.info("Received expense reminder [planId={}, toUserId={}]", event.planId(), event.toUserId());
         Optional<User> debtor = userRepository.findByIdAndDeletedAtIsNullAndDisabledAtIsNull(event.toUserId())
-                .filter(User::isEmailVerified);
+                .filter(User::isEmailVerified)
+                .filter(found -> notificationSettings.isEmailEnabled(found.getId(), NotificationType.EXPENSE_REMINDER));
         if (debtor.isEmpty()) {
             log.info("No verified user to remind about an expense [userId={}]", event.toUserId());
             return;

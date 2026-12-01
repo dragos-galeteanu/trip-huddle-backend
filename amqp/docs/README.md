@@ -77,6 +77,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` and `api-expense` |
 | `user` | `UserContactUpdatedEvent`: email, name and whether the email is verified, on registering, verifying and changing them | `api-user` | `api-payment` |
 | `user` | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | `api-user` | `notification` |
+| `user` | `UserNotificationSettingsUpdatedEvent`: the push kinds (`NotificationType`) a user turned off, with `changedAt`; empty when all are on, or the user was deleted | `api-user` | `notification` |
 | `user` | `UserTravelDocumentsUpdatedEvent`: a user's nationalities and residence permits (`ResidencePermitKind`), the whole set with `changedAt` | `api-user` | `api-destination` |
 | `user` | `UserProfilePictureUpdatedEvent` | `api-user` | nobody yet |
 | `user` | `UserEmailVerifiedEvent` | `api-user` | `api-group` |
@@ -132,7 +133,7 @@ flowchart LR
     PA -- "PaymentSubscription*" --> L
     L -- "ActivationRefused, Canceled, Resumed" --> PA
     PA -- SendEmailRequest --> N
-    U -- "UserDevice*" --> N
+    U -- "UserDevice*, UserNotificationSettingsUpdated" --> N
     PL[api-platform] -- "Country*" --> D[api-destination]
     PL -- "Currency*" --> E[api-expense]
     PL -- "Language*" --> X([no consumer yet])

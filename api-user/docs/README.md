@@ -21,6 +21,7 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on, and I get an email when my group's admin reminds me to.
 - As a user, I delete my account, and other services forget what they kept about me.
 - As a support agent or admin, I disable a user who breaks the rules.
+- As a user, I choose which notifications I get, by kind and by push or email, and account and payment emails still reach me.
 
 ## Main flows
 
@@ -52,6 +53,7 @@ sequenceDiagram
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 - **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
 - **USR-12** Any signed-in user reads one user or profile, without email or phone, but only staff (Admin, Support, Inspector) list every user or profile.
+- **USR-13** A user turns each kind of notification off by push or email, and on again; every kind starts on. Kinds without an email take no email setting. Emails they turned off are not sent; the pushes they turned off are sent to `notification`, which leaves them out. A deleted user's settings go here and there.
 
 ---
 
@@ -163,6 +165,7 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | `POST /api/v1/users/me/devices` `{token, platform}` | the signed-in user, for themselves |
 | `POST /api/v1/users/me/devices/unregister` `{token}` | the signed-in user, for themselves |
 | `GET /api/v1/users/me/travel-documents` | the signed-in user, for themselves |
+| `GET /api/v1/users/me/notification-settings`, `PUT` `{settings: [{type, isPushEnabled, isEmailEnabled}]}` | the signed-in user, for themselves (see [Notification settings](#notification-settings)) |
 | `PUT /api/v1/users/me/travel-documents` `{nationalities, residencePermits: [{countryCode, kind, validUntil}]}` | the signed-in user; replaces every document. At most 4 nationalities and 10 permits; no permit for a country they're a citizen of, one per country, none expired |
 
 Profiles live under `/api/v1/users/user-profiles` and preferences under `/api/v1/users/user-preferences`, each with the standard create, get, list, update, disable and delete.
@@ -223,6 +226,23 @@ A picture is uploaded straight to the bucket and then set, through common's pict
 
 Without a bucket, upload URLs are refused with a 422, so clients hide the control, and linked pictures still show and can be removed. A deleted user's uploaded pictures are deleted once the deletion is saved.
 
+## Notification settings
+
+Each user chooses which notifications they get, by kind and channel. The kinds are `NotificationType` in amqp, the same names as a push's `data.type`:
+
+| Kind | Push | Email |
+|---|---|---|
+| `CHAT_MESSAGE`, `ASSISTANT_REPLY`, `TRIP_COMMENT`, `EXPENSE_CREATED` | yes | none |
+| `ITINERARY_FINISHED`, `TRAVEL_DOCUMENTS_REMINDER`, `EXPENSE_REMINDER` | yes | yes |
+
+- **Reading:** `GET /me/notification-settings` lists every kind with `isPushEnabled` and `isEmailEnabled` (`null` for a kind without an email). Everything starts on.
+- **Changing:** `PUT` takes the kinds to change; a channel left `null` keeps its setting, and kinds not given stay as they are. An email setting on a kind without an email is `422`; an unknown kind is `400`.
+- **Storage:** what a user turned off, in MongoDB (`user_notification_settings`, one document per user).
+- **Emails:** the itinerary, travel documents and expense reminder listeners skip a user who turned that email off, as they skip unverified ones.
+- **Pushes:** each change publishes `UserNotificationSettingsUpdatedEvent` with the push kinds turned off and `changedAt`; `notification` keeps the latest and leaves those users out of such pushes.
+- **Always sent:** verification, welcome, password reset, invitations, support tickets, subscriptions, payments and pictures updated. They are about the account or money, so they can't be turned off.
+- **Deleting a user** removes their settings and publishes an empty list, so `notification` forgets them too.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -239,6 +259,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 | publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` and `api-expense` |
 | publishes | `UserContactUpdatedEvent` | a user registers, verifies their email address, or changes their email address or name; the whole contact and `changedAt`, for `api-payment` |
 | publishes | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | a device is registered or unregistered for push |
+| publishes | `UserNotificationSettingsUpdatedEvent` | a user changes their notification settings, or is deleted; the push kinds turned off and `changedAt`, on `user.notification-settings.updated.queue` for `notification` |
 | consumes | `GroupInvitationAcceptedEvent` | an invitation is accepted in `api-group` |
 | publishes | `UserMatchedToGroupInvitationEvent` | in reply, if a verified user has the invited email |
 | consumes | `SupportTicketCreatedEvent` | emails the customer that their ticket is open, or that support contacted them |

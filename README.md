@@ -76,6 +76,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I find whom to message among the people in my groups, and strangers can't start a chat with me.
 - As a traveller, I put a quick question to my group as a poll in our chat, and we vote and see the results live.
 - As a traveller, I see on the bell how many things happened in my groups and trips since I last looked.
+- As a user, I choose which notifications I get, by kind and by push or email.
 - As a traveller, I block someone, mute a chat, or report a message.
 - As a traveller, I follow what happened in my groups and trips in one activity feed.
 - As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
@@ -99,6 +100,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
 - As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
+- As a traveller, I share our itinerary with friends by a link they open without an account, and take it back when I want.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 - As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
 
@@ -276,6 +278,7 @@ These describe what the current code does.
 - FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours. A trip's proposals are listed by status, the chat message shows what became of each, and each user sees how many questions they have left today.
 - FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor. A bell counts what others did since the user last looked.
 - FR-41 Group members run polls in their group's chat: 2 to 6 options, one or several choices, an optional closing time within 14 days. Each member votes once, changes or takes back their vote until it closes, and everyone sees the results live.
+- FR-43 Users turn each kind of notification (new messages, Huddle AI replies, trip comments, new expenses, finished itineraries and both reminders) off or on, by push and, where there is one, email. Emails about the account, payments, invitations and support always go.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -296,6 +299,7 @@ These describe what the current code does.
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-40 Any signed-in user can see whether they and each of their groups have access, the grace included, and their AI itineraries' limit, use this month and reset time; never another group's.
+- FR-42 Travellers share a written itinerary by a public, read-only link that opens without an account, shows the trip as it is now without its people or private notes, and can be revoked.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-32 Travellers see changes to their trip live (plans changed or deleted, itineraries asked for, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored. Trip events and feed entries name the plan and the item, destination or proposal they concern.
 - FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
@@ -543,7 +547,7 @@ Every daily or time-based limit is a `429`; a `422` is always a business rule, n
 
 No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.
 
-**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings:
+**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings. Each `type` is a `NotificationType` the user can turn off in api-user's notification settings; `notification` then leaves them out.
 
 | `type` | Sent by | To | `data` | Opens |
 |---|---|---|---|---|

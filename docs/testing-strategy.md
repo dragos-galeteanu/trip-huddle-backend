@@ -680,8 +680,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 6 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Asking Huddle AI in the group chat; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-41, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 115 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-19, … |
+| Root README, "Software requirements" | FR-1 to FR-43, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 118 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-20, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as
@@ -875,7 +875,7 @@ What the tests still leave out, and why:
 
 eureka-server has one integration test and no gate, as its only class is the application.
 
-Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 167 requirements (FR-1 to FR-41, NFR-1 to NFR-11 and 115 module IDs): 140 have a test (131 through integration tests, 9 through the support flow's smoke test), and 27 are left: FR-3 to FR-9, FR-11 to FR-27, NFR-2, NFR-3 and NFR-9, waiting for their flows. One of the six flows, "Getting help from support", has its smoke test; expenses and polls have no flow yet. The numbers come from `smoke-tests/target/traceability.md`, written by every run of the check. None has run yet: they need the Firebase test project and its secrets.
+Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 172 requirements (FR-1 to FR-43, NFR-1 to NFR-11 and 118 module IDs): 145 have a test (136 through integration tests, 9 through the support flow's smoke test), and 27 are left: FR-3 to FR-9, FR-11 to FR-27, NFR-2, NFR-3 and NFR-9, waiting for their flows. One of the six flows, "Getting help from support", has its smoke test; expenses, polls, sharing and notification settings have no flow yet. The numbers come from `smoke-tests/target/traceability.md`, written by every run of the check. None has run yet: they need the Firebase test project and its secrets.
 
 Where the plan changed:
 

@@ -105,6 +105,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I find whom to message among the people in my groups, and strangers can't start a chat with me.
 - As a traveller, I put a quick question to my group as a poll in our chat, and we vote and see the results live.
 - As a traveller, I see on the bell how many things happened in my groups and trips since I last looked.
+- As a user, I choose which notifications I get, by kind and by push or email.
 - As a traveller, I block someone, mute a chat, or report a message.
 - As a traveller, I follow what happened in my groups and trips in one activity feed.
 - As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
@@ -128,6 +129,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
 - As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
+- As a traveller, I share our itinerary with friends by a link they open without an account, and take it back when I want.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 - As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
 
@@ -305,6 +307,7 @@ These describe what the current code does.
 - FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours. A trip's proposals are listed by status, the chat message shows what became of each, and each user sees how many questions they have left today.
 - FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor. A bell counts what others did since the user last looked.
 - FR-41 Group members run polls in their group's chat: 2 to 6 options, one or several choices, an optional closing time within 14 days. Each member votes once, changes or takes back their vote until it closes, and everyone sees the results live.
+- FR-43 Users turn each kind of notification (new messages, Huddle AI replies, trip comments, new expenses, finished itineraries and both reminders) off or on, by push and, where there is one, email. Emails about the account, payments, invitations and support always go.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -325,6 +328,7 @@ These describe what the current code does.
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-40 Any signed-in user can see whether they and each of their groups have access, the grace included, and their AI itineraries' limit, use this month and reset time; never another group's.
+- FR-42 Travellers share a written itinerary by a public, read-only link that opens without an account, shows the trip as it is now without its people or private notes, and can be revoked.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-32 Travellers see changes to their trip live (plans changed or deleted, itineraries asked for, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored. Trip events and feed entries name the plan and the item, destination or proposal they concern.
 - FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
@@ -572,7 +576,7 @@ Every daily or time-based limit is a `429`; a `422` is always a business rule, n
 
 No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.
 
-**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings:
+**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings. Each `type` is a `NotificationType` the user can turn off in api-user's notification settings; `notification` then leaves them out.
 
 | `type` | Sent by | To | `data` | Opens |
 |---|---|---|---|---|
@@ -631,6 +635,7 @@ The home of everyone's account: who they are, their public profile, their settin
 - As a traveller, I enter my nationalities and residence permits, so that visa checks know which passport I travel on, and I get an email when my group's admin reminds me to.
 - As a user, I delete my account, and other services forget what they kept about me.
 - As a support agent or admin, I disable a user who breaks the rules.
+- As a user, I choose which notifications I get, by kind and by push or email, and account and payment emails still reach me.
 
 ## Main flows
 
@@ -662,6 +667,7 @@ sequenceDiagram
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 - **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
 - **USR-12** Any signed-in user reads one user or profile, without email or phone, but only staff (Admin, Support, Inspector) list every user or profile.
+- **USR-13** A user turns each kind of notification off by push or email, and on again; every kind starts on. Kinds without an email take no email setting. Emails they turned off are not sent; the pushes they turned off are sent to `notification`, which leaves them out. A deleted user's settings go here and there.
 
 ---
 
@@ -773,6 +779,7 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | `POST /api/v1/users/me/devices` `{token, platform}` | the signed-in user, for themselves |
 | `POST /api/v1/users/me/devices/unregister` `{token}` | the signed-in user, for themselves |
 | `GET /api/v1/users/me/travel-documents` | the signed-in user, for themselves |
+| `GET /api/v1/users/me/notification-settings`, `PUT` `{settings: [{type, isPushEnabled, isEmailEnabled}]}` | the signed-in user, for themselves (see [Notification settings](#notification-settings)) |
 | `PUT /api/v1/users/me/travel-documents` `{nationalities, residencePermits: [{countryCode, kind, validUntil}]}` | the signed-in user; replaces every document. At most 4 nationalities and 10 permits; no permit for a country they're a citizen of, one per country, none expired |
 
 Profiles live under `/api/v1/users/user-profiles` and preferences under `/api/v1/users/user-preferences`, each with the standard create, get, list, update, disable and delete.
@@ -833,6 +840,23 @@ A picture is uploaded straight to the bucket and then set, through common's pict
 
 Without a bucket, upload URLs are refused with a 422, so clients hide the control, and linked pictures still show and can be removed. A deleted user's uploaded pictures are deleted once the deletion is saved.
 
+## Notification settings
+
+Each user chooses which notifications they get, by kind and channel. The kinds are `NotificationType` in amqp, the same names as a push's `data.type`:
+
+| Kind | Push | Email |
+|---|---|---|
+| `CHAT_MESSAGE`, `ASSISTANT_REPLY`, `TRIP_COMMENT`, `EXPENSE_CREATED` | yes | none |
+| `ITINERARY_FINISHED`, `TRAVEL_DOCUMENTS_REMINDER`, `EXPENSE_REMINDER` | yes | yes |
+
+- **Reading:** `GET /me/notification-settings` lists every kind with `isPushEnabled` and `isEmailEnabled` (`null` for a kind without an email). Everything starts on.
+- **Changing:** `PUT` takes the kinds to change; a channel left `null` keeps its setting, and kinds not given stay as they are. An email setting on a kind without an email is `422`; an unknown kind is `400`.
+- **Storage:** what a user turned off, in MongoDB (`user_notification_settings`, one document per user).
+- **Emails:** the itinerary, travel documents and expense reminder listeners skip a user who turned that email off, as they skip unverified ones.
+- **Pushes:** each change publishes `UserNotificationSettingsUpdatedEvent` with the push kinds turned off and `changedAt`; `notification` keeps the latest and leaves those users out of such pushes.
+- **Always sent:** verification, welcome, password reset, invitations, support tickets, subscriptions, payments and pictures updated. They are about the account or money, so they can't be turned off.
+- **Deleting a user** removes their settings and publishes an empty list, so `notification` forgets them too.
+
 ## Role sync job
 
 `FirebaseRoleSyncJob` runs every `app.firebase-role-sync.interval-ms` (60 seconds). It finds users whose `role` differs from `firebaseSyncedRole`, sets their Firebase claims in batches of 200, and stops for this run after three consecutive failures.
@@ -849,6 +873,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 | publishes | `UserDisabledEvent`, `UserDeletedEvent` | a user is disabled or deleted; once, to its fanout exchange, which feeds `api-chat` and `api-payment`, and for deletes `api-destination` and `api-expense` |
 | publishes | `UserContactUpdatedEvent` | a user registers, verifies their email address, or changes their email address or name; the whole contact and `changedAt`, for `api-payment` |
 | publishes | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | a device is registered or unregistered for push |
+| publishes | `UserNotificationSettingsUpdatedEvent` | a user changes their notification settings, or is deleted; the push kinds turned off and `changedAt`, on `user.notification-settings.updated.queue` for `notification` |
 | consumes | `GroupInvitationAcceptedEvent` | an invitation is accepted in `api-group` |
 | publishes | `UserMatchedToGroupInvitationEvent` | in reply, if a verified user has the invited email |
 | consumes | `SupportTicketCreatedEvent` | emails the customer that their ticket is open, or that support contacted them |
@@ -1618,6 +1643,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 - As a traveller or group member, I make a trip plan with dates, destinations, must-sees, travellers, budget, pace and interests.
 - As a traveller, I get an AI itinerary for it, and I'm told by push, email and in the app when it's ready.
 - As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
+- As a traveller, I share our itinerary with someone outside the trip by a link they open without an account, and take the link back when I want.
 - As a traveller, I have one day rewritten, or reorder, add and remove items myself.
 - As a traveller, I see my fellow travellers' changes to the trip live.
 - As a traveller, I vote items and destinations up or down, see how the others voted, and see what I haven't voted on yet.
@@ -1647,7 +1673,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 
 ## Requirements
 
-- **DST-1** Every route but `/me/access` needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
+- **DST-1** Every route but `/me/access` and a shared itinerary's link needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
 - **DST-2** Places form a tree under each country. Slugs, Wikidata IDs and OSM IDs are unique. Merged places answer with their target, and hidden ones are for staff only.
 - **DST-3** Imports load regions, cities above a population threshold, and notable places with photos whose licences allow reuse. Wikimedia's limits are respected with pacing and retries.
 - **DST-4** Text search matches every name in any language, ignoring accents and forgiving typos. Points rank by distance; otherwise featured and populous places come first.
@@ -1666,6 +1692,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 - **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
 - **DST-19** A plan's proposals are listed newest first by status to whoever reads the plan, and every outcome (applied, rejected, stale, expired) is published once, with the proposal, to the plan's travellers.
+- **DST-20** A traveller shares a written itinerary by one public link, the same each time asked, which anyone opens without signing in. It shows the trip as it is now (title, dates, destinations, days and items) and never its travellers, notes, budget, votes or comments. Any traveller revokes it; a revoked link, or one to a deleted plan or itinerary, opens nothing.
 
 ---
 
@@ -1719,6 +1746,9 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /api/v1/destinations/categories` | licensed users, staff |
 | `POST`, `PUT`, `DELETE /api/v1/destinations/categories` | Admin, Support |
 | `GET /api/v1/destinations/me/access` | any signed-in user, for themselves and their groups (see [Access](#access)) |
+| `POST /itineraries/{id}/share`, `DELETE /itineraries/{id}/share` | its travellers: get the public link (made on first use, the same afterwards) or revoke it; `422` `ITINERARY_NOT_READY` unless it is written |
+| `GET /itineraries/{id}/share` | its travellers, staff: the live link `{token, url, createdBy, createdAt}`; `404` when there is none |
+| `GET /api/v1/destinations/shared-itineraries/{token}` | anyone, without a token or license (see [Sharing](#sharing)) |
 | `POST /api/v1/destinations/trip-plans` | licensed users; with `groupId`, members of a licensed group |
 | `GET /trip-plans/mine`, `GET /trip-plans/groups/{groupId}` | the user; the group's licensed members, staff |
 | `GET`, `PUT /trip-plans/{id}` | its travellers; staff read |
@@ -1878,6 +1908,15 @@ Each place has three sections, each generated in each language on its own and sh
 
 api-chat also pushes `COMMENT_CREATED` to the group's travellers, and keeps some types in the activity feed (see its docs).
 
+## Sharing
+
+A traveller shares a written itinerary with people outside the trip through a public link.
+
+- **The link:** `POST /itineraries/{id}/share` returns `{token, url, createdBy, createdAt}`, where `url` is `share-url` with the token (`http://localhost:3000/shared/{token}`). The token is 32 random bytes, URL-safe, kept in `destination_itinerary_shares`. An itinerary has one live link (a partial unique index), so asking again returns it. `DELETE` revokes it, and sharing again afterwards makes a new one.
+- **Reading it:** `GET /api/v1/destinations/shared-itineraries/{token}` needs no token and no license; the gateway and this service let it through, and the link's token is the credential. It returns `{planTitle, startDate, endDate, destinations, summary, days: [{dayNumber, date, title, summary, items: [{timeOfDay, title, description, place, durationMinutes, tips}]}], version, updatedAt}`: the itinerary as it is now, edits included.
+- **Left out:** the travellers and who asked, the plan's notes, budget, interests and group, votes and comments, and hidden or deleted places.
+- **Gone:** a revoked link, or one whose itinerary or plan was deleted, answers `404`.
+
 ## Votes and comments
 
 **Votes:** a traveller votes an item of any of the plan's itineraries (`ITINERARY_ITEM`), one of the plan's destinations (`PLAN_PLACE`, by place ID), or an open Huddle AI proposal of the plan (`PROPOSAL`), up (1) or down (-1).
@@ -2036,6 +2075,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 | `app.destination.content.*` | | see `application.yml` | freshness per section, retry and timeout delays, refresh batch |
 | `app.destination.trips.itinerary-quota-entitlement` | `DESTINATION_ITINERARY_QUOTA_ENTITLEMENT` | `AI_ITINERARIES_PER_MONTH` | the entitlement holding the monthly itinerary quota |
 | `app.destination.trips.plan-url` | `DESTINATION_PLAN_URL` | `http://localhost:3000/trips/{planId}` | the plan's page, linked from push and email |
+| `app.destination.trips.share-url` | `DESTINATION_SHARE_URL` | `http://localhost:3000/shared/{token}` | the page an itinerary's public link opens |
 | `app.destination.visas.dataset-url` | `DESTINATION_VISA_DATASET_URL` | the passport-index tidy ISO2 CSV | where the visa rules are downloaded from |
 | `app.destination.visas.*` | | see `application.yml` | full-import threshold, guidance freshness, retry and timeouts |
 | `app.destination.social.*` | | see `application.yml` | reports that hide a review or an itinerary comment, question length and timeout |
@@ -2048,6 +2088,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 `mvn test` runs the unit tests, with no Docker: the Wikidata and Commons clients and the visa dataset download against mocked HTTP (parsing, pacing, retries, the licence filter), the visa dataset parser, entitlement and quota parsing, quota months (`QuotaPeriodTest`), the destination policy, import naming and the architecture rules. `mvn verify` adds the integration tests, against the project's PostGIS and pgvector image (built once from `docker/postgres` as `triphuddle/postgres-test`; failsafe passes it to test-support), with Flyway building the schema and Hibernate validating it. Wikimedia and the visa dataset are mocks, the clock can be moved, RabbitMQ is replaced by a recorder, and the AI worker is answered by hand through `AiReplyListener`:
 
 - `PlacesIT`: access with the user's or the group's license and its 48 hours of grace (DST-1); the tree, unique slugs and IDs, moves, merges, hiding and deleting (DST-2); search by any name, accents and typos, distance, map areas, subtrees and ranking (DST-4).
+- `ShareIT`: sharing, the same link again, reading it without signing in and without people or notes, the itinerary as it is now, revoking, deleted plans, who may share, and unwritten itineraries (DST-20).
 - `AccessIT`: the caller's own access and this month's itineraries, each of their groups' and never another's, unlimited and missing quotas, the grace and its end (DST-17).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
@@ -3153,6 +3194,7 @@ Every route needs a valid Firebase JWT except:
 | `GET /api/v1/licenses`, `GET /api/v1/licenses/*`, `GET /api/v1/licenses/*/price` | the license catalog and price quotes, e.g. for a pricing page |
 | `POST /api/v1/groups/invitations/accept`, `/reject` | the invitee may have no account; the token is the proof |
 | `/api/v1/users/verify-email` | the app's verification page posts the token from the email; the old `GET` links still work |
+| `GET /api/v1/destinations/shared-itineraries/*` | an itinerary's public link; the token in the path is the credential |
 | `/api/v1/users/forgot-password` | the signed-out "forgot password" form; api-user always answers `202` and limits emails per address and IP |
 | `/api/v1/payments/webhook`, `/api/v1/payments/webhook/**` | Stripe calls it without a token; `api-payment` checks the Stripe signature |
 | `/ws/chats/**` | browsers cannot put a token on the WebSocket handshake; `api-chat` checks the one in the STOMP CONNECT frame |
@@ -3210,6 +3252,7 @@ The backend's post office. Other services ask it to send an email of a given typ
 - **NTF-3** A device token belongs to one app install and moves with it to another account. Tokens FCM rejects are forgotten.
 - **NTF-4** Pushes go out 500 tokens at a time. Only a failure of the whole call is retried, so no device gets a push twice.
 - **NTF-5** It has no HTTP API; everything arrives over RabbitMQ.
+- **NTF-6** A push whose `data.type` a recipient turned off in their settings doesn't reach them; one everyone turned off isn't sent. The latest settings win, whatever order they arrive in.
 
 ---
 
@@ -3279,6 +3322,7 @@ sequenceDiagram
     participant F as Firebase Cloud Messaging
     CH->>Q: SendPushRequest(recipientUserIds, title, body, data)
     Q->>P: deliver
+    P->>P: leave out recipients who turned this data.type off
     P->>P: look up the recipients' device tokens
     P->>F: sendEachForMulticast, 500 tokens at a time
     F-->>P: result per token
@@ -3288,6 +3332,7 @@ sequenceDiagram
 - A token belongs to one app install. If another account registers it, it moves to that account.
 - Only a failure of the whole FCM call is retried. A retry would push again to every device that already got it, so single tokens failing are not.
 - With `firebase.enabled=false`, push requests are logged and dropped.
+- **Turned off:** api-user publishes `UserNotificationSettingsUpdatedEvent` when a user changes which notifications they get. This service keeps the push kinds each user turned off (collection `push_opt_outs`, one document per user, the newest `changedAt` winning; none turned off removes it) and leaves those users out of any push whose `data.type` is one of them. A push without a `data.type` goes to everyone.
 
 ## Adding an email
 
@@ -3306,7 +3351,7 @@ sequenceDiagram
 
 ## Testing
 
-`mvn test` runs the unit tests, with no Docker: every email type rendered from its template with the values its senders put in, and again without the optional ones, attachments, pushes in batches of 500 with rejected tokens forgotten (NTF-1, NTF-3, NTF-4), and the architecture rules. `mvn verify` adds `NotificationIT`, against a real RabbitMQ and MongoDB in Testcontainers, with the mail sender and FCM replaced by mocks: emails and pushes taken off their queues, mail-server and FCM failures tried three times and then dead-lettered, failures that will never pass dead-lettered after one try (NTF-2), and device tokens moving between accounts (NTF-3).
+`mvn test` runs the unit tests, with no Docker: every email type rendered from its template with the values its senders put in, and again without the optional ones, attachments, pushes in batches of 500 with rejected tokens forgotten (NTF-1, NTF-3, NTF-4), and the architecture rules. `mvn verify` adds `NotificationIT`, against a real RabbitMQ and MongoDB in Testcontainers, with the mail sender and FCM replaced by mocks: emails and pushes taken off their queues, mail-server and FCM failures tried three times and then dead-lettered, failures that will never pass dead-lettered after one try (NTF-2), and device tokens moving between accounts (NTF-3), and a user who turned a kind of push off getting none of it but the others (NTF-6). `PushOptOutServiceTest` checks that late settings don't undo newer ones.
 
 Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together. `FirebaseMessagingConfig` is the only class left out: it needs real Google credentials.
 
@@ -3617,6 +3662,7 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `user` | `UserRegisteredEvent`, `UserDisabledEvent`, `UserDeletedEvent` | `api-user` | `api-chat`; Disabled and Deleted go through fanout exchanges, to `api-payment` too, and Deleted to `api-destination` and `api-expense` |
 | `user` | `UserContactUpdatedEvent`: email, name and whether the email is verified, on registering, verifying and changing them | `api-user` | `api-payment` |
 | `user` | `UserDeviceRegisteredEvent`, `UserDeviceUnregisteredEvent` | `api-user` | `notification` |
+| `user` | `UserNotificationSettingsUpdatedEvent`: the push kinds (`NotificationType`) a user turned off, with `changedAt`; empty when all are on, or the user was deleted | `api-user` | `notification` |
 | `user` | `UserTravelDocumentsUpdatedEvent`: a user's nationalities and residence permits (`ResidencePermitKind`), the whole set with `changedAt` | `api-user` | `api-destination` |
 | `user` | `UserProfilePictureUpdatedEvent` | `api-user` | nobody yet |
 | `user` | `UserEmailVerifiedEvent` | `api-user` | `api-group` |
@@ -3672,7 +3718,7 @@ flowchart LR
     PA -- "PaymentSubscription*" --> L
     L -- "ActivationRefused, Canceled, Resumed" --> PA
     PA -- SendEmailRequest --> N
-    U -- "UserDevice*" --> N
+    U -- "UserDevice*, UserNotificationSettingsUpdated" --> N
     PL[api-platform] -- "Country*" --> D[api-destination]
     PL -- "Currency*" --> E[api-expense]
     PL -- "Language*" --> X([no consumer yet])
@@ -4672,8 +4718,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 6 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Asking Huddle AI in the group chat; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-41, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 115 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-19, … |
+| Root README, "Software requirements" | FR-1 to FR-43, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 118 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-20, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as
@@ -4867,7 +4913,7 @@ What the tests still leave out, and why:
 
 eureka-server has one integration test and no gate, as its only class is the application.
 
-Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 167 requirements (FR-1 to FR-41, NFR-1 to NFR-11 and 115 module IDs): 140 have a test (131 through integration tests, 9 through the support flow's smoke test), and 27 are left: FR-3 to FR-9, FR-11 to FR-27, NFR-2, NFR-3 and NFR-9, waiting for their flows. One of the six flows, "Getting help from support", has its smoke test; expenses and polls have no flow yet. The numbers come from `smoke-tests/target/traceability.md`, written by every run of the check. None has run yet: they need the Firebase test project and its secrets.
+Step 8 has its frame: the `smoke-tests` module, the traceability check, the stack script and fakes, `smoke-testing.yml` and `mutation-testing.yml`. Traceability counts 172 requirements (FR-1 to FR-43, NFR-1 to NFR-11 and 118 module IDs): 145 have a test (136 through integration tests, 9 through the support flow's smoke test), and 27 are left: FR-3 to FR-9, FR-11 to FR-27, NFR-2, NFR-3 and NFR-9, waiting for their flows. One of the six flows, "Getting help from support", has its smoke test; expenses, polls, sharing and notification settings have no flow yet. The numbers come from `smoke-tests/target/traceability.md`, written by every run of the check. None has run yet: they need the Firebase test project and its secrets.
 
 Where the plan changed:
 

@@ -10,11 +10,15 @@ import com.triphuddle.amqp.notification.SendEmailRequest;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.amqp.user.UserDeviceRegisteredEvent;
 import com.triphuddle.amqp.user.UserDeviceUnregisteredEvent;
+import com.triphuddle.amqp.user.UserNotificationSettingsUpdatedContract;
+import com.triphuddle.amqp.user.UserNotificationSettingsUpdatedEvent;
 import com.triphuddle.notification.entity.DeviceToken;
 import com.triphuddle.notification.repository.DeviceTokenRepository;
+import com.triphuddle.notification.repository.PushOptOutRepository;
 import com.triphuddle.testsupport.containers.MongoContainerConfig;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -82,6 +86,7 @@ class NotificationIT {
     @Autowired JavaMailSender mailSender;
     @Autowired FirebaseMessaging firebase;
     @Autowired DeviceTokenRepository tokens;
+    @Autowired PushOptOutRepository optOuts;
     @Autowired UserDeviceEventListener deviceEvents;
     @SpyBean EmailDlqListener emailDeadLetters;
     @SpyBean PushDlqListener pushDeadLetters;
@@ -90,6 +95,7 @@ class NotificationIT {
     void reset() {
         Mockito.reset(mailSender, firebase);
         tokens.deleteAll();
+        optOuts.deleteAll();
         given(mailSender.createMimeMessage()).willAnswer(i -> new MimeMessage(Session.getInstance(new Properties())));
     }
 
@@ -156,6 +162,36 @@ class NotificationIT {
                 new SendPushRequest(List.of(ana), "Hi", "There", Map.of()));
 
         then(firebase).should(timeout(10_000)).sendEachForMulticast(any(MulticastMessage.class));
+    }
+
+    @Test
+    void a_user_who_turned_a_kind_of_push_off_gets_none_of_it_and_still_gets_the_others() throws Exception {
+        UUID ana = UUID.randomUUID();
+        deviceEvents.onDeviceRegistered(new UserDeviceRegisteredEvent(ana, "token-ana", "ios"));
+        BatchResponse ok = Mockito.mock(BatchResponse.class);
+        given(ok.getResponses()).willReturn(List.of());
+        given(firebase.sendEachForMulticast(any(MulticastMessage.class))).willReturn(ok);
+        String settingsQueue = UserNotificationSettingsUpdatedContract.USER_NOTIFICATION_SETTINGS_UPDATED_QUEUE_NAME;
+        amqp.convertAndSend("", settingsQueue,
+                new UserNotificationSettingsUpdatedEvent(ana, List.of("CHAT_MESSAGE"), Instant.now()));
+        await(() -> !optOuts.findByUserIdInAndDisabledTypesContains(List.of(ana), "CHAT_MESSAGE").isEmpty());
+
+        amqp.convertAndSend("", NotificationPushContract.PUSH_QUEUE_NAME,
+                new SendPushRequest(List.of(ana), "Bob", "Hi", Map.of("type", "CHAT_MESSAGE")));
+        amqp.convertAndSend("", NotificationPushContract.PUSH_QUEUE_NAME,
+                new SendPushRequest(List.of(ana), "Lisbon", "A comment", Map.of("type", "TRIP_COMMENT")));
+
+        then(firebase).should(timeout(10_000).times(1)).sendEachForMulticast(any(MulticastMessage.class));
+        Thread.sleep(500);
+        then(firebase).should(times(1)).sendEachForMulticast(any(MulticastMessage.class));
+        assertThat(optOuts.findByUserIdInAndDisabledTypesContains(List.of(ana), "TRIP_COMMENT")).isEmpty();
+    }
+
+    static void await(java.util.function.BooleanSupplier condition) throws InterruptedException {
+        for (int i = 0; i < 100 && !condition.getAsBoolean(); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(condition.getAsBoolean()).as("in time").isTrue();
     }
 
     @Test

@@ -18,9 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * Sends a push notification to every registered device of its recipients through Firebase Cloud Messaging.
+ * Sends a push notification to every registered device of its recipients through Firebase Cloud Messaging, except to
+ * those who turned that kind of push off.
  */
 @Slf4j
 @Service
@@ -35,12 +37,14 @@ public class PushService {
 
     private final FirebaseMessaging firebaseMessaging;
     private final DeviceTokenRepository deviceTokenRepository;
+    private final PushOptOutService pushOptOutService;
 
     public PushService(ObjectProvider<FirebaseMessaging> firebaseMessagingProvider,
-                       DeviceTokenRepository deviceTokenRepository) {
+                       DeviceTokenRepository deviceTokenRepository, PushOptOutService pushOptOutService) {
         // Absent when firebase.enabled is false; pushes are then dropped with a log line.
         this.firebaseMessaging = firebaseMessagingProvider.getIfAvailable();
         this.deviceTokenRepository = deviceTokenRepository;
+        this.pushOptOutService = pushOptOutService;
     }
 
     /**
@@ -55,7 +59,14 @@ public class PushService {
             return;
         }
 
-        List<String> tokens = deviceTokenRepository.findByUserIdIn(request.recipientUserIds()).stream()
+        // Those who turned this kind of push off are left out; data.type names the kind.
+        List<UUID> recipients = pushOptOutService.recipientsOf(request.recipientUserIds(),
+                request.data() == null ? null : request.data().get("type"));
+        if (recipients.isEmpty()) {
+            log.info("Every recipient turned this push off [type={}]", request.data().get("type"));
+            return;
+        }
+        List<String> tokens = deviceTokenRepository.findByUserIdIn(recipients).stream()
                 .map(DeviceToken::getToken)
                 .toList();
         if (tokens.isEmpty()) {

@@ -59,10 +59,13 @@ class DestinationPropertiesTest {
 
     @Test
     void tripAndDestinationSettingsLeftOutGetTheirDefaults() {
-        assertThat(new TripProperties(0, 0, 0, " ", 0, null)).isEqualTo(new TripProperties(30, 10, 25,
-                "AI_ITINERARIES_PER_MONTH", 30, "http://localhost:3000/trips/{planId}"));
-        assertThat(new TripProperties(5, 3, 7, "PLANS", 15, "https://app.example/{planId}").planUrl())
-                .isEqualTo("https://app.example/{planId}");
+        assertThat(new TripProperties(0, 0, 0, " ", 0, null, " ")).isEqualTo(new TripProperties(30, 10, 25,
+                "AI_ITINERARIES_PER_MONTH", 30, "http://localhost:3000/trips/{planId}",
+                "http://localhost:3000/shared/{token}"));
+        TripProperties given = new TripProperties(5, 3, 7, "PLANS", 15, "https://app.example/{planId}",
+                "https://app.example/s/{token}");
+        assertThat(given.planUrl()).isEqualTo("https://app.example/{planId}");
+        assertThat(given.shareUrl()).isEqualTo("https://app.example/s/{token}");
 
         DestinationProperties defaults = new DestinationProperties(null, -1, 0, null);
         assertThat(defaults.accessEntitlement()).isEqualTo("DESTINATIONS");

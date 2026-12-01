@@ -8,7 +8,9 @@ import com.google.firebase.messaging.MulticastMessage;
 import com.google.firebase.messaging.SendResponse;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.notification.entity.DeviceToken;
+import com.triphuddle.notification.entity.PushOptOut;
 import com.triphuddle.notification.repository.DeviceTokenRepository;
+import com.triphuddle.notification.repository.PushOptOutRepository;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -31,13 +33,14 @@ class PushServiceTest {
 
     final FirebaseMessaging firebase = mock(FirebaseMessaging.class);
     final DeviceTokenRepository tokens = mock(DeviceTokenRepository.class);
+    final PushOptOutRepository optOuts = mock(PushOptOutRepository.class);
     final UUID ana = UUID.randomUUID();
 
     PushService service(FirebaseMessaging messaging) {
         @SuppressWarnings("unchecked")
         ObjectProvider<FirebaseMessaging> provider = mock(ObjectProvider.class);
         given(provider.getIfAvailable()).willReturn(messaging);
-        return new PushService(provider, tokens);
+        return new PushService(provider, tokens, new PushOptOutService(optOuts));
     }
 
     void devices(int count) {
@@ -84,6 +87,36 @@ class PushServiceTest {
         service(firebase).send(new SendPushRequest(List.of(ana), "Hi", "There", Map.of("type", "CHAT_MESSAGE")));
 
         then(tokens).should().deleteByTokenIn(List.of("token-1", "token-3"));
+    }
+
+    @Test
+    void a_recipient_who_turned_this_kind_of_push_off_is_left_out() throws Exception {
+        UUID bob = UUID.randomUUID();
+        PushOptOut bobsOptOut = new PushOptOut();
+        bobsOptOut.setUserId(bob);
+        given(optOuts.findByUserIdInAndDisabledTypesContains(List.of(ana, bob), "TRIP_COMMENT"))
+                .willReturn(List.of(bobsOptOut));
+        devices(1);
+        BatchResponse answer = batch(ok());
+        given(firebase.sendEachForMulticast(any(MulticastMessage.class))).willReturn(answer);
+
+        service(firebase).send(new SendPushRequest(List.of(ana, bob), "Lisbon", "Nice",
+                Map.of("type", "TRIP_COMMENT")));
+
+        then(tokens).should().findByUserIdIn(List.of(ana));
+    }
+
+    @Test
+    void a_push_everyone_turned_off_is_not_sent() throws Exception {
+        PushOptOut anasOptOut = new PushOptOut();
+        anasOptOut.setUserId(ana);
+        given(optOuts.findByUserIdInAndDisabledTypesContains(List.of(ana), "CHAT_MESSAGE"))
+                .willReturn(List.of(anasOptOut));
+
+        service(firebase).send(new SendPushRequest(List.of(ana), "Hi", "There", Map.of("type", "CHAT_MESSAGE")));
+
+        then(tokens).shouldHaveNoInteractions();
+        then(firebase).shouldHaveNoInteractions();
     }
 
     @Test

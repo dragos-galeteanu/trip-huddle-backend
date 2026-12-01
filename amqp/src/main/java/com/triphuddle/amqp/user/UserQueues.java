@@ -27,6 +27,8 @@ public class UserQueues {
             UserDeviceRegisteredContract.USER_DEVICE_REGISTERED_DLQ_NAME,
             UserDeviceUnregisteredContract.USER_DEVICE_UNREGISTERED_QUEUE_NAME,
             UserDeviceUnregisteredContract.USER_DEVICE_UNREGISTERED_DLQ_NAME,
+            UserNotificationSettingsUpdatedContract.USER_NOTIFICATION_SETTINGS_UPDATED_QUEUE_NAME,
+            UserNotificationSettingsUpdatedContract.USER_NOTIFICATION_SETTINGS_UPDATED_DLQ_NAME,
             UserContactUpdatedContract.USER_CONTACT_UPDATED_QUEUE_NAME,
             UserContactUpdatedContract.USER_CONTACT_UPDATED_DLQ_NAME,
             UserTravelDocumentsUpdatedContract.USER_TRAVEL_DOCUMENTS_UPDATED_QUEUE_NAME,
