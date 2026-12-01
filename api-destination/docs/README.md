@@ -353,6 +353,27 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 - **Similar places:** `GET /places/{id}/similar` uses the place's own vector, optionally within its country, and answers `GENERATING` until the place is embedded.
 - **Dimensions:** `embedding-dimensions` must match the column; changing the embedding model to one with another length means changing the column and embedding again.
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `ITINERARY_IN_PROGRESS` | 422 | asking for an itinerary while one is being written for the plan |
+| `NO_LICENSE` | 422 | asking for an itinerary when no current license of the plan's owner includes AI itineraries |
+| `QUOTA_USED_UP` | 422 | asking for an itinerary when this month's are used up |
+| `DAY_REWRITE_IN_PROGRESS` | 422 | rewriting, reordering or applying a proposal to a day that is being rewritten |
+| `AI_PAUSED` | 422 | the service's AI budget for today is spent, for everyone |
+| `AI_DAILY_LIMIT` | 422 | the caller used today's AI requests |
+| `ITINERARY_NOT_READY` | 422 | changing an itinerary that is still being written or failed |
+| `PROPOSAL_CLOSED` | 422 | applying or rejecting a proposal that is no longer PROPOSED |
+| `PROPOSAL_STALE` | 409 | applying a proposal whose day changed since; it becomes STALE |
+| `PROPOSAL_EXPIRED` | 409 | applying or rejecting a proposal after 48 hours; it becomes EXPIRED |
+| `DOCUMENTS_ALREADY_ENTERED` | 422 | a travel documents reminder to someone who entered theirs |
+| `REMINDER_TOO_SOON` | 429 | a travel documents reminder to the same traveller on the same trip within 24 hours |
+
+Other refusals (dates, places, votes, comments) answer `RULE_BROKEN` with a message. Access is refused with 403 `ACCESS_DENIED`, whether the caller has no license or is not a member.
+
 ## Messages
 
 | | Message | Queue |

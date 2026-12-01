@@ -10,6 +10,7 @@ import com.triphuddle.api.expense.repository.ExpenseCurrencyRepository;
 import com.triphuddle.api.expense.repository.ExpenseRepository;
 import com.triphuddle.common.dto.CursorPaginated;
 import com.triphuddle.common.dto.PageCursor;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.CursorPaginationFilter;
 import lombok.RequiredArgsConstructor;
@@ -158,18 +159,20 @@ public class ExpenseService {
     private void apply(Expense expense, ExpenseRequest request, ExpenseTripPlan plan, Set<UUID> already) {
         String currency = request.getCurrency().toUpperCase(Locale.ROOT);
         if (!currencyRepository.existsByCodeAndDisabledAtIsNullAndDeletedAtIsNull(currency)) {
-            throw new IllegalStateException("%s is not an active currency".formatted(currency));
+            throw new BusinessRuleException(ExpenseErrorCodes.CURRENCY_NOT_ACTIVE,
+                    "%s is not an active currency".formatted(currency));
         }
         Set<UUID> travellers = new HashSet<>(tripAccess.travellers(plan));
         travellers.addAll(already);
         if (!travellers.contains(request.getPaidBy())) {
-            throw new IllegalStateException("The payer doesn't travel on this trip");
+            throw new BusinessRuleException(ExpenseErrorCodes.NOT_A_TRAVELLER, "The payer doesn't travel on this trip");
         }
         List<SplitCalculator.Input> inputs = request.getShares().stream()
                 .map(share -> new SplitCalculator.Input(share.getUserId(), share.getAmountMinor(), share.getWeight()))
                 .toList();
         if (inputs.stream().anyMatch(input -> !travellers.contains(input.userId()))) {
-            throw new IllegalStateException("Everyone with a part must travel on this trip");
+            throw new BusinessRuleException(ExpenseErrorCodes.NOT_A_TRAVELLER,
+                    "Everyone with a part must travel on this trip");
         }
         List<SplitCalculator.Part> parts = SplitCalculator.split(request.getSplitType(), request.getAmountMinor(),
                 inputs);
@@ -194,7 +197,8 @@ public class ExpenseService {
     private ExpenseTripPlan requireOpen(UUID planId) {
         ExpenseTripPlan plan = tripAccess.require(planId);
         if (!tripAccess.isOpen(plan)) {
-            throw new IllegalStateException("The trip's expenses can no longer change");
+            throw new BusinessRuleException(ExpenseErrorCodes.PLAN_READ_ONLY,
+                    "The trip's expenses can no longer change");
         }
         return plan;
     }

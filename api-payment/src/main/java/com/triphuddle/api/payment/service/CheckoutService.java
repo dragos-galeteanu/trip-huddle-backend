@@ -11,6 +11,7 @@ import com.triphuddle.api.payment.messaging.PaymentEventPublisher;
 import com.triphuddle.api.payment.repository.BillingSubscriptionRepository;
 import com.triphuddle.api.payment.repository.LicenseProductRepository;
 import com.triphuddle.api.payment.repository.UserContactRepository;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.stripe.checkout.StripeCheckoutClient;
 import com.triphuddle.stripe.checkout.StripeCheckoutSession;
@@ -88,17 +89,18 @@ public class CheckoutService {
 
         LicenseProduct product = licenseProductRepository.lockByLicenseId(subscription.getLicenseId())
                 .filter(found -> found.getSyncedAt() != null)
-                .orElseThrow(() -> new IllegalStateException(
+                .orElseThrow(() -> new BusinessRuleException(PaymentErrorCodes.RETRY_LATER,
                         "Payments for this license are still being set up, try again in a minute"));
         if (!product.isPublished()) {
             // Stripe sells no inactive product; the subscription times out instead.
-            throw new IllegalStateException("License with id=%s is no longer offered".formatted(product.getLicenseId()));
+            throw new BusinessRuleException(PaymentErrorCodes.LICENSE_NOT_OFFERED,
+                    "License with id=%s is no longer offered".formatted(product.getLicenseId()));
         }
 
         UserContact payer = userContactRepository.findByUserId(payerUserId)
                 .filter(contact -> contact.getEmail() != null && contact.getDisabledAt() == null
                         && contact.getDeletedAt() == null)
-                .orElseThrow(() -> new IllegalStateException(
+                .orElseThrow(() -> new BusinessRuleException(PaymentErrorCodes.RETRY_LATER,
                         "Your account details have not reached payments yet, try again in a minute"));
         String customerId = customerService.ensureCustomer(subscription.getSubscriberType(),
                 subscription.getSubscriberId(), payer);

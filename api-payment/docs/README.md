@@ -263,6 +263,17 @@ A user's or group's invoices and the Stripe events use **cursor pagination** (`c
 
 Stripe can also resend an event from its dashboard. A resend keeps the event ID, so it is skipped as a duplicate; use replay for events stored here.
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `RETRY_LATER` | 422 | checkout before the license's Stripe price or the subscriber's account has reached this service; try again in a minute |
+| `LICENSE_NOT_OFFERED` | 422 | checkout for a license that is no longer offered |
+
+Stripe declining a card is not an error: checkout answers with a page to finish the payment (see [Checkout](#checkout)).
+
 ## Settings
 
 | Property | Env | Default | Meaning |

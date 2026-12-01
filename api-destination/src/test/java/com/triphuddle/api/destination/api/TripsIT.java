@@ -184,6 +184,7 @@ class TripsIT extends TripApiSupport {
             }
             call(post(PLANS + "/" + plan + "/itineraries"), Caller.CUSTOMER, traveller)
                     .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("QUOTA_USED_UP"))
                     .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("used up")));
 
             UUID without = subscriber();

@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -108,11 +109,13 @@ class AssistantIT extends ChatApiSupport {
         UUID chat = conversationOfGroup(group(ana, bob));
         UUID privateChat = privateChat(ana, bob);
 
-        ask(privateChat, ana, "@Huddle AI hi", null).andExpect(status().isUnprocessableEntity());
+        ask(privateChat, ana, "@Huddle AI hi", null).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ASSISTANT_GROUP_CHATS_ONLY"));
         sendMessage(chat, Caller.CUSTOMER, ana, Map.of("clientMessageId", "c-1", "assistant", Map.of()))
                 .andExpect(status().isUnprocessableEntity());
         ask(chat, ana, "@Huddle AI hi", null).andExpect(status().isCreated());
-        ask(chat, bob, "@Huddle AI and me?", null).andExpect(status().isUnprocessableEntity());
+        ask(chat, bob, "@Huddle AI and me?", null).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("ASSISTANT_BUSY"));
 
         UUID otherChat = conversationOfGroup(group(ana));
         for (int i = 0; i < 19; i++) {
@@ -124,7 +127,8 @@ class AssistantIT extends ChatApiSupport {
                     AssistantStatus.READY, null, ana, null, null, null));
             mongo.save(earlier);
         }
-        ask(otherChat, ana, "@Huddle AI once more", null).andExpect(status().isTooManyRequests());
+        ask(otherChat, ana, "@Huddle AI once more", null).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("ASSISTANT_DAILY_LIMIT"));
     }
 
     @Test

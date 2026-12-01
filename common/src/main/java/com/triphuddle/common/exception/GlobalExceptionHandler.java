@@ -43,14 +43,8 @@ public class GlobalExceptionHandler {
             errors.put(fieldName, errorMessage);
         });
         log.warn("Validation failed [path={}, errors={}]", request.getRequestURI(), errors);
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                "Request validation failed",
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_FAILED, request, "Request validation failed",
                 errors);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
     }
 
     /**
@@ -62,14 +56,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex, HttpServletRequest request) {
         log.warn("Access denied [path={}, user={}]", request.getRequestURI(), request.getUserPrincipal() != null ? request.getUserPrincipal().getName() : "anonymous");
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.FORBIDDEN.value(),
-                HttpStatus.FORBIDDEN.getReasonPhrase(),
-                request.getRequestURI(),
-                "Access denied",
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.FORBIDDEN);
+        return answer(HttpStatus.FORBIDDEN, ErrorCodes.ACCESS_DENIED, request, "Access denied", null);
     }
 
     /**
@@ -81,14 +68,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFoundException(ResourceNotFoundException ex, HttpServletRequest request) {
         log.warn("Resource not found [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.NOT_FOUND.value(),
-                HttpStatus.NOT_FOUND.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.NOT_FOUND);
+        return answer(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, request, ex.getMessage(), null);
     }
 
     /**
@@ -100,14 +80,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidFilterException.class)
     public ResponseEntity<ErrorResponse> handleInvalidFilterException(InvalidFilterException ex, HttpServletRequest request) {
         log.warn("Invalid filter [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_FILTER, request, ex.getMessage(), null);
     }
 
     /**
@@ -120,14 +93,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
         String message = "Invalid value '%s' for parameter '%s'".formatted(ex.getValue(), ex.getName());
         log.warn("Type mismatch [path={}, message={}]", request.getRequestURI(), message);
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                message,
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.MALFORMED_REQUEST, request, message, null);
     }
 
     /**
@@ -140,14 +106,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMissingRequestHeaderException(MissingRequestHeaderException ex, HttpServletRequest request) {
         String message = "Required header '%s' is missing".formatted(ex.getHeaderName());
         log.warn("Missing request header [path={}, header={}]", request.getRequestURI(), ex.getHeaderName());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                message,
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.MALFORMED_REQUEST, request, message, null);
     }
 
     /**
@@ -160,14 +119,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMissingServletRequestParameterException(MissingServletRequestParameterException ex, HttpServletRequest request) {
         String message = "Required parameter '%s' is missing".formatted(ex.getParameterName());
         log.warn("Missing request parameter [path={}, parameter={}]", request.getRequestURI(), ex.getParameterName());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                message,
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.MALFORMED_REQUEST, request, message, null);
     }
 
     /**
@@ -183,33 +135,8 @@ public class GlobalExceptionHandler {
         // The parser's own message names internals and can echo the input, so it stays in the log.
         log.warn("Unreadable request body [path={}, reason={}]", request.getRequestURI(), ex.getMostSpecificCause()
                 .getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.BAD_REQUEST.value(),
-                HttpStatus.BAD_REQUEST.getReasonPhrase(),
-                request.getRequestURI(),
-                "The request body is malformed or has a value of the wrong type",
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
-    }
-
-    /**
-     * Handle insufficient tokens exceptions.
-     * @param ex the exception
-     * @param request the HTTP request
-     * @return the error response
-     */
-    @ExceptionHandler(InsufficientTokensException.class)
-    public ResponseEntity<ErrorResponse> handleInsufficientTokensException(InsufficientTokensException ex, HttpServletRequest request) {
-        log.warn("Insufficient tokens [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.PAYMENT_REQUIRED.value(),
-                HttpStatus.PAYMENT_REQUIRED.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.PAYMENT_REQUIRED);
+        return answer(HttpStatus.BAD_REQUEST, ErrorCodes.MALFORMED_REQUEST, request,
+                "The request body is malformed or has a value of the wrong type", null);
     }
 
     /**
@@ -221,14 +148,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> handleConflictException(ConflictException ex, HttpServletRequest request) {
         log.warn("Conflict [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.CONFLICT.value(),
-                HttpStatus.CONFLICT.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
+        return answer(HttpStatus.CONFLICT, ex.getCode(), request, ex.getMessage(), null);
     }
 
     /**
@@ -240,18 +160,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequestsException(TooManyRequestsException ex, HttpServletRequest request) {
         log.warn("Rate limit exceeded [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.TOO_MANY_REQUESTS.value(),
-                HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.TOO_MANY_REQUESTS);
+        return answer(HttpStatus.TOO_MANY_REQUESTS, ex.getCode(), request, ex.getMessage(), null);
     }
 
     /**
-     * Handle illegal state exceptions.
+     * Handle a broken business rule: an {@link IllegalStateException}, with its code when it is a
+     * {@link BusinessRuleException}.
      * @param ex the exception
      * @param request the HTTP request
      * @return the error response
@@ -259,14 +173,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponse> handleIllegalStateException(IllegalStateException ex, HttpServletRequest request) {
         log.warn("Business rule violation [path={}, message={}]", request.getRequestURI(), ex.getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.UNPROCESSABLE_ENTITY.value(),
-                HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase(),
-                request.getRequestURI(),
-                ex.getMessage(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.UNPROCESSABLE_ENTITY);
+        String code = ex instanceof BusinessRuleException rule ? rule.getCode() : ErrorCodes.RULE_BROKEN;
+        return answer(HttpStatus.UNPROCESSABLE_ENTITY, code, request, ex.getMessage(), null);
     }
 
     /**
@@ -279,14 +187,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolationException(DataIntegrityViolationException ex, HttpServletRequest request) {
         log.warn("Data integrity violation [path={}, message={}]", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.UNPROCESSABLE_ENTITY.value(),
-                HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase(),
-                request.getRequestURI(),
-                "The request conflicts with data that already exists",
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.UNPROCESSABLE_ENTITY);
+        return answer(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCodes.ALREADY_EXISTS, request,
+                "The request conflicts with data that already exists", null);
     }
 
     /**
@@ -298,14 +200,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handleNoResourceFoundException(NoResourceFoundException ex, HttpServletRequest request) {
         log.debug("No resource found [path={}]", request.getRequestURI());
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.NOT_FOUND.value(),
-                HttpStatus.NOT_FOUND.getReasonPhrase(),
-                request.getRequestURI(),
-                "No resource found at " + request.getRequestURI(),
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.NOT_FOUND);
+        return answer(HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND, request, "No resource found at " + request.getRequestURI(), null);
     }
 
     /**
@@ -317,13 +212,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, HttpServletRequest request) {
         log.error("Unhandled exception [path={}, type={}]", request.getRequestURI(), ex.getClass().getSimpleName(), ex);
-        ErrorResponse errorResponse = new ErrorResponse(
-                Instant.now(),
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
-                request.getRequestURI(),
-                "An unexpected error occurred. If this persists, please contact support.",
-                null);
-        return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
+        return answer(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.INTERNAL_ERROR, request,
+                "An unexpected error occurred. If this persists, please contact support.", null);
+    }
+
+    // One shape for every error answer.
+    private static ResponseEntity<ErrorResponse> answer(HttpStatus status, String code, HttpServletRequest request,
+                                                        String message, Map<String, String> validationErrors) {
+        return new ResponseEntity<>(new ErrorResponse(Instant.now(), status.value(), status.getReasonPhrase(), code,
+                request.getRequestURI(), message, validationErrors), status);
     }
 }

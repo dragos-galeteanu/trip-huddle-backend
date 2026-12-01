@@ -31,6 +31,7 @@ import com.triphuddle.api.group.repository.GroupInvitationRepository;
 import com.triphuddle.api.group.repository.GroupMembershipRepository;
 import com.triphuddle.api.group.repository.GroupRepository;
 import com.triphuddle.common.dto.Paginated;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.PaginationFilter;
 import com.triphuddle.common.security.SecurityUtils;
@@ -89,7 +90,8 @@ public class GroupInvitationService implements BaseJpaService<GroupInvitation, C
 
         if (groupInvitationRepository.existsByGroupIdAndEmailAndStatusAndDeletedAtIsNull(
                 groupId, email, GroupInvitationStatus.PENDING)) {
-            throw new IllegalStateException("A pending GroupInvitation with groupId=%s and email=%s already exists"
+            throw new BusinessRuleException(GroupErrorCodes.INVITATION_PENDING,
+                    "A pending GroupInvitation with groupId=%s and email=%s already exists"
                     .formatted(groupId, email));
         }
 
@@ -257,7 +259,8 @@ public class GroupInvitationService implements BaseJpaService<GroupInvitation, C
         requirePending(groupInvitation);
 
         if (Instant.now().isAfter(groupInvitation.getExpiresAt())) {
-            throw new IllegalStateException("GroupInvitation with id=%s has expired".formatted(groupInvitation.getId()));
+            throw new BusinessRuleException(GroupErrorCodes.INVITATION_EXPIRED,
+                    "GroupInvitation with id=%s has expired".formatted(groupInvitation.getId()));
         }
 
         if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt
@@ -435,12 +438,13 @@ public class GroupInvitationService implements BaseJpaService<GroupInvitation, C
      */
     private void requirePending(GroupInvitation groupInvitation) {
         if (groupInvitation.getStatus() == GroupInvitationStatus.CANCELED) {
-            throw new IllegalStateException(
+            throw new BusinessRuleException(GroupErrorCodes.INVITATION_CLOSED,
                     "GroupInvitation with id=%s is no longer valid".formatted(groupInvitation.getId()));
         }
 
         if (groupInvitation.getStatus() != GroupInvitationStatus.PENDING) {
-            throw new IllegalStateException("GroupInvitation with id=%s is already %s"
+            throw new BusinessRuleException(GroupErrorCodes.INVITATION_CLOSED,
+                    "GroupInvitation with id=%s is already %s"
                     .formatted(groupInvitation.getId(), groupInvitation.getStatus().name().toLowerCase(Locale.ROOT)));
         }
     }

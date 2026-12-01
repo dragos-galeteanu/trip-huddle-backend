@@ -35,6 +35,7 @@ import com.triphuddle.api.destination.repository.PlaceSearchQuery;
 import com.triphuddle.api.destination.repository.PlaceSearchRepository;
 import com.triphuddle.api.destination.repository.QuotaRepository;
 import com.triphuddle.api.destination.service.AccessService;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -126,16 +127,19 @@ public class ItineraryService {
     public ItineraryResponse generate(UUID planId, UUID userId) {
         TripPlan plan = planService.find(planId);
         if (itineraryRepository.isGenerating(planId)) {
-            throw new IllegalStateException("An itinerary is already being written for this plan");
+            throw new BusinessRuleException(TripErrorCodes.ITINERARY_IN_PROGRESS,
+                    "An itinerary is already being written for this plan");
         }
         requireWithinTokenLimit();
         requireUserShare(userId);
         String key = properties.itineraryQuotaEntitlement();
         int limit = accessService.quotaOf(plan.getOwnerType(), plan.getOwnerId(), key);
         if (!quotaRepository.tryTake(plan.getOwnerType(), plan.getOwnerId(), key, period(clock.instant()), limit)) {
-            throw new IllegalStateException(limit == 0
-                    ? "Your license doesn't include AI itineraries"
-                    : "This month's %d itineraries are used up".formatted(limit));
+            throw limit == 0
+                    ? new BusinessRuleException(TripErrorCodes.NO_LICENSE,
+                            "Your license doesn't include AI itineraries")
+                    : new BusinessRuleException(TripErrorCodes.QUOTA_USED_UP,
+                            "This month's %d itineraries are used up".formatted(limit));
         }
 
         Itinerary itinerary = new Itinerary();
@@ -170,7 +174,8 @@ public class ItineraryService {
         Itinerary itinerary = lockReady(itineraryId);
         ItineraryDay day = dayOf(itinerary, dayNumber);
         if (day.getPendingJobId() != null) {
-            throw new IllegalStateException("Day %d is already being rewritten".formatted(dayNumber));
+            throw new BusinessRuleException(TripErrorCodes.DAY_REWRITE_IN_PROGRESS,
+                    "Day %d is already being rewritten".formatted(dayNumber));
         }
         requireWithinTokenLimit();
         requireUserShare(userId);
@@ -484,21 +489,24 @@ public class ItineraryService {
     private void requireWithinTokenLimit() {
         if (usageRepository.tokensOn(LocalDate.now(clock.withZone(ZoneOffset.UTC)))
                 >= contentProperties.dailyTokenHardLimit()) {
-            throw new IllegalStateException("AI planning is paused for today; try again tomorrow");
+            throw new BusinessRuleException(TripErrorCodes.AI_PAUSED,
+                    "AI planning is paused for today; try again tomorrow");
         }
     }
 
     private void requireUserShare(UUID userId) {
         if (usageRepository.countGeneration(userId, LocalDate.now(clock.withZone(ZoneOffset.UTC)))
                 > contentProperties.maxGenerationsPerUserPerDay()) {
-            throw new IllegalStateException("You've used today's AI requests; try again tomorrow");
+            throw new BusinessRuleException(TripErrorCodes.AI_DAILY_LIMIT,
+                    "You've used today's AI requests; try again tomorrow");
         }
     }
 
     private Itinerary lockReady(UUID itineraryId) {
         Itinerary itinerary = itineraryRepository.lockById(itineraryId).orElseThrow(() -> notFound(itineraryId));
         if (itinerary.getStatus() != ItineraryStatus.READY) {
-            throw new IllegalStateException("The itinerary is %s".formatted(itinerary.getStatus()));
+            throw new BusinessRuleException(TripErrorCodes.ITINERARY_NOT_READY,
+                    "The itinerary is %s".formatted(itinerary.getStatus()));
         }
         return itinerary;
     }
@@ -534,7 +542,8 @@ public class ItineraryService {
         Itinerary itinerary = lockReady(itineraryId);
         ItineraryDay day = dayOf(itinerary, dayNumber);
         if (day.getPendingJobId() != null) {
-            throw new IllegalStateException("Day %d is being rewritten; try again once it is".formatted(dayNumber));
+            throw new BusinessRuleException(TripErrorCodes.DAY_REWRITE_IN_PROGRESS,
+                    "Day %d is being rewritten; try again once it is".formatted(dayNumber));
         }
         Set<UUID> removing = type == ProposalType.REPLACE_DAY
                 ? day.getItems().stream().map(ItineraryItem::getId).collect(Collectors.toSet())

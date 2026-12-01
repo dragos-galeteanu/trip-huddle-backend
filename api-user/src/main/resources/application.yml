@@ -37,8 +37,7 @@ firebase:
   project-id: jobbiegiggle
 
 app:
-  base-url: http://localhost:8080
-  # Where support ticket emails link to: <frontend-url>/support/tickets/<ticketId>.
+  # The web app, which email links open: /verify-email?token=, /support/tickets/<ticketId>, /trips/<planId>/expenses.
   frontend-url: http://localhost:3000
   firebase-role-sync:
     interval-ms: 60000

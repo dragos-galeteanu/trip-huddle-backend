@@ -338,14 +338,14 @@ These describe what the current code does.
 ### Non-functional
 
 - NFR-1 **Security.** Every request carries a Firebase token, checked at the gateway and again by the service. Every operation is decided by the resource's authorization policy. The Stripe webhook is verified by signature.
-- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied.
+- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied. Anyone signed in reads one user's name, but only staff list users.
 - NFR-3 **Loose coupling.** Services talk only through RabbitMQ, never over HTTP. A stopped service delays work but doesn't fail other services' requests.
 - NFR-4 **Reliability.** Every consumer can take the same message twice. Failed messages are retried three times, then go to a dead-letter queue. Messages are published only after their transaction commits. Payments use idempotency keys.
 - NFR-5 **Scalability.** Services are stateless and run as several instances. Scheduled jobs share work with `SKIP LOCKED`. Real-time events reach every instance through the STOMP relay.
 - NFR-6 **Cost control.** AI usage is capped per day (a token budget and a hard limit) and per user. Content is shared, so it is written once. Unchanged embeddings aren't redone.
 - NFR-7 **Data integrity.** Uniqueness is enforced in the database, not only in code. Records are soft-deleted (`deletedAt`), except a few personal rows that privacy requires removing.
 - NFR-8 **Consistency.** Copies of other services' data are eventually consistent. Updates carry a time or ID, so late and repeated events do no harm.
-- NFR-9 **Observability.** Every service sends traces to Zipkin, and errors come back in one `ErrorResponse` shape.
+- NFR-9 **Observability.** Every service sends traces to Zipkin, and errors come back in one `ErrorResponse` shape, with a `code` clients can branch on.
 - NFR-10 **Localisation.** Content, guidance and answers are written in the reader's language, with English as the fallback.
 - NFR-11 **Lists that move.** Feeds and work queues use cursor pagination, so items arriving or leaving don't repeat or skip.
 
@@ -546,11 +546,35 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 |---|---|
 | Service discovery | every service registers with Eureka; the gateway routes to `lb://<SERVICE-NAME>` |
 | Resilience | a circuit breaker and a 60s time limit per route at the gateway |
-| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 402, 403, 404, 409, 422, 429, 500 |
+| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape, `{timestamp, status, error, code, path, message, validationErrors}`: 400, 403, 404, 409, 422, 429, 500. Clients branch on `code` (see [Client contracts](#client-contracts)) |
 | API documentation | each API service serves OpenAPI at `/api-docs`; the gateway exposes it at `/<service>/v3/api-docs` |
 | Tracing | every service reports to Zipkin at `http://zipkin:9411` |
 | Pagination | `page` (from 1) and `pageSize` (up to 100) in, `Paginated<T>` out. Feeds and work queues use cursors instead: `cursor` and `limit` in, `CursorPaginated<T>` out |
 | Real time | `api-chat` serves STOMP over WebSocket at `/ws/chats`, relayed through RabbitMQ's STOMP plugin so every instance reaches every client |
+
+### Client contracts
+
+**Errors.** Every refusal carries a `code`. The general ones come from [common](common/docs/README.md#error-responses): `VALIDATION_FAILED`, `MALFORMED_REQUEST`, `INVALID_FILTER` (400), `ACCESS_DENIED` (403), `NOT_FOUND` (404), `CONFLICT` (409), `RULE_BROKEN`, `ALREADY_EXISTS` (422), `TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500). Each service lists its own codes under "Errors" in its README. The ones the apps are most likely to need:
+
+| Status | Codes |
+|---|---|
+| 409 | `PROPOSAL_STALE`, `PROPOSAL_EXPIRED` (api-destination) |
+| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
+| 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+
+No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs.
+
+**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings:
+
+| `type` | Sent by | To | `data` | Opens |
+|---|---|---|---|---|
+| `CHAT_MESSAGE` | api-chat | a conversation's active participants but the sender, unless muted or blocking | `conversationId`, `messageId`, `senderId` | the conversation, at the message |
+| `ASSISTANT_REPLY` | api-chat | the group chat's members who haven't muted it, the asker included | `conversationId`, `messageId` | the group chat, at Huddle AI's answer |
+| `TRIP_COMMENT` | api-chat | a group trip's travellers in the group chat but the author, unless muted or blocking | `planId`, `itineraryId`, `itemId`, `commentId` | the itinerary item's comments |
+| `EXPENSE_CREATED` | api-chat | a group trip's travellers in the group chat but whoever recorded it, unless muted or blocking | `planId`, `expenseId` | the expense |
+| `ITINERARY_FINISHED` | api-destination | whoever asked for the itinerary | `planId`, `itineraryId`, `status` (`READY` or `FAILED`) | the itinerary, or the trip to try again |
+| `TRAVEL_DOCUMENTS_REMINDER` | api-destination | the reminded traveller | `planId` | the user's travel documents |
+| `EXPENSE_REMINDER` | api-expense | the reminded debtor | `planId`, `planUrl` | the trip's balances |
 
 ### What a deployment needs
 
@@ -589,7 +613,7 @@ The home of everyone's account: who they are, their public profile, their settin
 ## User stories
 
 - As a new visitor, I sign up with the account I made in Firebase, so that I get a TripHuddle user and a verification email.
-- As a new user, I open the link in that email to verify my address, and get a welcome email.
+- As a new user, I open the link in that email, which opens the app and verifies my address, and get a welcome email.
 - As a signed-in user, I ask for a password reset link by email.
 - As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
 - As a client showing members, participants or authors, I get the names and pictures of many users in one call.
@@ -620,7 +644,7 @@ sequenceDiagram
 
 - **USR-1** Registering creates one platform user per Firebase account; registering again returns the same user.
 - **USR-2** Each user gets the Customer role and the `userId` and `role` token claims. If Firebase can't be reached, a job sets them later.
-- **USR-3** Email addresses are verified through a single-use link. Verifying sends the welcome email and lets pending group invitations complete.
+- **USR-3** Email addresses are verified through a single-use link, which opens the app's `/verify-email` page; the page sends the token to the API. Verifying sends the welcome email and lets pending group invitations complete.
 - **USR-4** Emails, Firebase UIDs and phone numbers are unique. A user has at most one profile and one preference document.
 - **USR-5** Push device tokens are passed on to `notification`, which owns them.
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
@@ -629,6 +653,7 @@ sequenceDiagram
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 - **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
+- **USR-12** Any signed-in user reads one user or profile, without email or phone, but only staff (Admin, Support, Inspector) list every user or profile.
 
 ---
 
@@ -722,10 +747,12 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | Method and path | Who may call it |
 |---|---|
 | `POST /api/v1/users/register` | any signed-in Firebase account |
-| `GET /api/v1/users/verify-email?token=` | public (link in the verification email) |
+| `POST /api/v1/users/verify-email {token}` | public, from the app's `/verify-email?token=` page; 204, or 404 `NOT_FOUND` if the token is unknown or was already used |
+| `GET /api/v1/users/verify-email?token=` | public; answers a small HTML page. Kept for links sent before they opened the app |
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
 | `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
-| `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `GET /api/v1/users/{id}` | any signed-in user: `{id, firstName, lastName, role, createdAt, disabledAt, deletedAt}`, no email or phone |
+| `GET /api/v1/users` | Admin, Support, Inspector |
 | `POST /api/v1/users/me/pictures/upload-url {kind, contentType, sizeBytes}` | the signed-in user, with a profile; `kind` is `PROFILE` or `COVER`. Answers `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
 | `PUT /api/v1/users/me/pictures {kind, objectPath}` | the signed-in user; answers the profile |
 | `DELETE /api/v1/users/me/pictures/{kind}` | the signed-in user |
@@ -744,7 +771,7 @@ Profiles live under `/api/v1/users/user-profiles` and preferences under `/api/v1
 
 | Resource | Read | Create and update | Delete |
 |---|---|---|---|
-| Profile | any signed-in user | owner, Admin or Support | owner |
+| Profile | one: any signed-in user; the list: Admin, Support, Inspector | owner, Admin or Support | owner |
 | Preference | owner, or Admin, Support, Inspector | owner, Admin or Support | owner or Admin |
 
 A user has at most one profile and one preference document.
@@ -767,8 +794,8 @@ sequenceDiagram
     U->>F: set claims userId and role
     U->>Q: SendEmailRequest(EMAIL_VERIFICATION)
     U->>Q: UserRegisteredEvent
-    Q->>N: email with verification link
-    C->>U: GET /verify-email?token=
+    Q->>N: email with a link to <frontend-url>/verify-email?token=
+    C->>U: POST /verify-email {token}
     U->>U: emailVerified = true
     U->>Q: UserEmailVerifiedEvent
     U->>Q: SendEmailRequest(WELCOME)
@@ -831,8 +858,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 
 | Property | Default | Meaning |
 |---|---|---|
-| `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
-| `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
+| `app.frontend-url` | `http://localhost:3000` | the web app, base of every link in emails: `<frontend-url>/verify-email?token=` to verify, `<frontend-url>` itself in the welcome email, `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
 | `app.user.pictures.bucket` | empty (`USER_PICTURES_BUCKET`) | the bucket for profile and cover pictures; empty turns uploads off |
 | `app.user.pictures.max-size-bytes` | `10485760` | the largest upload, a cover's; a profile picture may have 5 MB |
@@ -1029,6 +1055,18 @@ The picture is uploaded straight to the bucket (`GROUP_PICTURES_BUCKET`) and the
 4. Setting or removing it publishes `GroupUpdatedEvent`, so api-chat sends the group's members `CONVERSATION_UPDATED`, and they refetch the group.
 
 Without a bucket, upload URLs are refused with a 422 and groups have no picture. A deleted group's picture is deleted.
+
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `INVITATION_PENDING` | 422 | inviting an address that already has a pending invitation to the group |
+| `INVITATION_EXPIRED` | 422 | answering an invitation after it expired |
+| `INVITATION_CLOSED` | 422 | answering an invitation that was already answered or canceled |
+| `ALREADY_A_MEMBER` | 422 | adding someone who is already a member |
+| `LAST_ADMIN` | 422 | a change that would leave the group without an Admin |
 
 ## Messages
 
@@ -1426,11 +1464,27 @@ sequenceDiagram
 
 ## Push notifications
 
-For each new message, the service publishes a `SendPushRequest` to the notification service. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
+Every push's `data` (its `type` and IDs) is listed in the root README, under [Client contracts](../../README.md#client-contracts).
+
+For each new message, the service publishes a `SendPushRequest` to the notification service. Its `data` has `type` `CHAT_MESSAGE` with `conversationId`, `messageId` and `senderId`. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
 
 **New expenses** (`ExpenseChangedEvent` of type `EXPENSE_CREATED`) are pushed the same way as comments, below, with the title "New expense" and the body "Dinner: 84.50 EUR".
 
 **Comments on trips:** for a `TripActivityEvent` of type `COMMENT_CREATED` on a group's trip, the push goes to the travellers who are active in the group's chat, with the same exclusions: the author, anyone who muted the group's chat, anyone who blocks the author, and inactive users. Its title is the plan's title, its body the comment's first 140 characters, and its `data` has `type` `TRIP_COMMENT` with `planId`, `itineraryId`, `itemId` and `commentId`. api-destination leaves this push to this service so the group chat's mute silences its trip too.
+
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `ASSISTANT_GROUP_CHATS_ONLY` | 422 | asking Huddle AI outside a group chat |
+| `ASSISTANT_BUSY` | 422 | asking Huddle AI while it is still answering in that chat |
+| `ASSISTANT_DAILY_LIMIT` | 429 | asking Huddle AI more than `app.chat.assistant.max-requests-per-user-per-day` times today |
+| `CONVERSATION_READ_ONLY` | 422 | sending to a conversation that no longer takes messages |
+| `USER_UNAVAILABLE` | 422 | messaging a user who was disabled or deleted |
+
+A block between the two is refused with 403 `ACCESS_DENIED`.
 
 ## Messages
 
@@ -1852,6 +1906,27 @@ Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). E
 - **Similar places:** `GET /places/{id}/similar` uses the place's own vector, optionally within its country, and answers `GENERATING` until the place is embedded.
 - **Dimensions:** `embedding-dimensions` must match the column; changing the embedding model to one with another length means changing the column and embedding again.
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `ITINERARY_IN_PROGRESS` | 422 | asking for an itinerary while one is being written for the plan |
+| `NO_LICENSE` | 422 | asking for an itinerary when no current license of the plan's owner includes AI itineraries |
+| `QUOTA_USED_UP` | 422 | asking for an itinerary when this month's are used up |
+| `DAY_REWRITE_IN_PROGRESS` | 422 | rewriting, reordering or applying a proposal to a day that is being rewritten |
+| `AI_PAUSED` | 422 | the service's AI budget for today is spent, for everyone |
+| `AI_DAILY_LIMIT` | 422 | the caller used today's AI requests |
+| `ITINERARY_NOT_READY` | 422 | changing an itinerary that is still being written or failed |
+| `PROPOSAL_CLOSED` | 422 | applying or rejecting a proposal that is no longer PROPOSED |
+| `PROPOSAL_STALE` | 409 | applying a proposal whose day changed since; it becomes STALE |
+| `PROPOSAL_EXPIRED` | 409 | applying or rejecting a proposal after 48 hours; it becomes EXPIRED |
+| `DOCUMENTS_ALREADY_ENTERED` | 422 | a travel documents reminder to someone who entered theirs |
+| `REMINDER_TOO_SOON` | 429 | a travel documents reminder to the same traveller on the same trip within 24 hours |
+
+Other refusals (dates, places, votes, comments) answer `RULE_BROKEN` with a message. Access is refused with 403 `ACCESS_DENIED`, whether the caller has no license or is not a member.
+
 ## Messages
 
 | | Message | Queue |
@@ -2070,6 +2145,21 @@ All under `/api/v1/expenses`, all needing a token.
 - **Reminders:** the caller must be owed, and the other must owe, in the currency given, or the first one where that holds. The amount is the smaller of the two. One per creditor, debtor and trip in 24 hours.
 - **Read-only trips:** a deleted plan, or a disabled or deleted group, refuses new and changed expenses and settlements (422); reading goes on.
 - **Retention:** `RetentionJob` (04:15 daily) removes the expenses, shares, settlements and plan copy of groups closed longer than `app.expense.retention-days` (365).
+
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `PLAN_READ_ONLY` | 422 | recording, changing or deleting an expense or settlement on a deleted plan or a closed group |
+| `CURRENCY_NOT_ACTIVE` | 422 | an expense in a currency that is unknown, disabled or deleted |
+| `NOT_A_TRAVELLER` | 422 | an expense whose payer or someone with a part doesn't travel on the trip |
+| `SETTLEMENT_TOO_LARGE` | 422 | a settlement above what its payer owes or its payee is owed |
+| `NOTHING_OWED` | 422 | reminding someone who doesn't owe the caller anything |
+| `REMINDER_TOO_SOON` | 429 | reminding the same traveller about the same trip within 24 hours |
+
+Split errors (amounts that don't add up, percentages that aren't 100) answer `RULE_BROKEN` with a message.
 
 ## Messages
 
@@ -2660,6 +2750,17 @@ A user's or group's invoices and the Stripe events use **cursor pagination** (`c
 
 Stripe can also resend an event from its dashboard. A resend keeps the event ID, so it is skipped as a duplicate; use replay for events stored here.
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `RETRY_LATER` | 422 | checkout before the license's Stripe price or the subscriber's account has reached this service; try again in a minute |
+| `LICENSE_NOT_OFFERED` | 422 | checkout for a license that is no longer offered |
+
+Stripe declining a card is not an error: checkout answers with a page to finish the payment (see [Checkout](#checkout)).
+
 ## Settings
 
 | Property | Env | Default | Meaning |
@@ -2983,7 +3084,7 @@ Every route needs a valid Firebase JWT except:
 | `GET /api/v1/platform/countries/**`, `currencies/**`, `languages/**` | reference data |
 | `GET /api/v1/licenses`, `GET /api/v1/licenses/*`, `GET /api/v1/licenses/*/price` | the license catalog and price quotes, e.g. for a pricing page |
 | `POST /api/v1/groups/invitations/accept`, `/reject` | the invitee may have no account; the token is the proof |
-| `/api/v1/users/verify-email` | opened from the verification email |
+| `/api/v1/users/verify-email` | the app's verification page posts the token from the email; the old `GET` links still work |
 | `/api/v1/users/forgot-password` | permitted here; no service route behind it yet |
 | `/api/v1/payments/webhook`, `/api/v1/payments/webhook/**` | Stripe calls it without a token; `api-payment` checks the Stripe signature |
 | `/ws/chats/**` | browsers cannot put a token on the WebSocket handshake; `api-chat` checks the one in the STOMP CONNECT frame |
@@ -3533,13 +3634,15 @@ The shared toolbox the API services are built from, so they all look and behave 
 - As a developer adding a resource, I extend the base entity, repository, service, controller and mapper, and get create, read, list, update, disable and delete with the usual rules.
 - As a developer, I write one authorization policy per resource, and `@PreAuthorize` asks it.
 - As a client developer, I get every error in the same `ErrorResponse` shape, and every list in the same paging shape.
+- As a client developer, I tell refusals apart by their `code` ("quota used up" from "no license"), without reading English messages.
 - As a developer, I page through a feed with a cursor, using `PageCursor` and `CursorPaginated.of`.
 
 ## Requirements
 
 - **CMN-1** Every record has an ID, `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`. Lookups leave out deleted, and where asked disabled, records.
 - **CMN-2** Tokens are Firebase JWTs. The `role` claim becomes `ROLE_<ROLE>`, and the caller's platform ID comes from the `userId` claim.
-- **CMN-3** Errors map to 400, 402, 403, 404, 409, 422, 429 or 500, with one body shape.
+- **CMN-3** Errors map to 400, 403, 404, 409, 422, 429 or 500, with one body shape.
+- **CMN-7** Every error body has a `code`: the service's own where it gave one, otherwise the general code for its status. Clients branch on `code`, never on `message`.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
 - **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
@@ -3663,17 +3766,23 @@ sequenceDiagram
 
 ## Error responses
 
-`GlobalExceptionHandler` turns exceptions into an `ErrorResponse`:
+`GlobalExceptionHandler` turns exceptions into an `ErrorResponse`: `{timestamp, status, error, code, path, message, validationErrors}`. `message` is English for people; `code` is for clients.
 
-| Exception | Status |
-|---|---|
-| `ResourceNotFoundException` | 404 |
-| `AccessDeniedException` | 403 |
-| `IllegalStateException` (a business rule was broken) | 422 |
-| Bean validation failure | 400, with `validationErrors` |
-| `InsufficientTokensException` | 402 |
-| `ConflictException` (the request was based on something that has since changed) | 409 |
-| `TooManyRequestsException` | 429 |
+| Exception | Status | `code` |
+|---|---|---|
+| Bean validation failure | 400 | `VALIDATION_FAILED`, with `validationErrors` |
+| Unreadable body, wrong parameter type, missing header or parameter | 400 | `MALFORMED_REQUEST` |
+| `InvalidFilterException` | 400 | `INVALID_FILTER` |
+| `AccessDeniedException` | 403 | `ACCESS_DENIED` |
+| `ResourceNotFoundException`, no such route | 404 | `NOT_FOUND` |
+| `ConflictException` (the request was based on something that has since changed) | 409 | its own, or `CONFLICT` |
+| `BusinessRuleException` (a business rule was broken) | 422 | its own |
+| any other `IllegalStateException` | 422 | `RULE_BROKEN` |
+| `DataIntegrityViolationException` (a unique rule another request won) | 422 | `ALREADY_EXISTS` |
+| `TooManyRequestsException` | 429 | its own, or `TOO_MANY_REQUESTS` |
+| anything else | 500 | `INTERNAL_ERROR` |
+
+The general codes are in `ErrorCodes`. A service keeps its own in a `*ErrorCodes` class (`TripErrorCodes`, `ChatErrorCodes`, `ExpenseErrorCodes`, `GroupErrorCodes`, `PaymentErrorCodes`) and lists them in its README under "Errors". `BusinessRuleException` is an `IllegalStateException`, so code that catches those still catches it. A 403 never says why: Spring Security refuses before any service code runs.
 
 ---
 
@@ -4481,7 +4590,7 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
 | Root README, "Software requirements" | FR-1 to FR-39, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 105 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
+| Each service's README | 107 IDs across 15 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

@@ -467,3 +467,107 @@ Built with Phase 3, since it is a small api-destination change:
 | 5 | Huddle AI | amqp, chat, destination, openai | proposals | 2, 3 |
 | 6 | Activity feed | chat | Mongo `activities` | 2 (more types later) |
 | 7 | api-expense (free, currencies from api-platform) | new service, gateway, chat, user, notification, group, destination, platform | expense schema | 2 |
+
+---
+
+# Second round: gaps found while designing the screens
+
+Claude Design's second list has ten gaps. Each was checked against the code; the phases below continue the numbering from Phase 8, and requirement IDs continue from FR-40, DST-17, CHT-15, USR-12 and CMN-7. Phase 8 took CMN-7 and USR-12, so Phase 9 continues from FR-40, DST-17 and CHT-15.
+
+## Corrections to the second list
+
+| The list says | The code says | What the plan does |
+|---|---|---|
+| 1. Nothing returns the itineraries used | True. `QuotaRepository` counts them in `destination_ai_quota_usage`, by owner and month, and nothing reads the count back. A used-up quota is an `IllegalStateException`, so a 422 with an English message only. | Phase 9. |
+| 2. Plan edits aren't sent live | True. api-chat's `TripEventListener.onPlanChanged` only updates its copy and the feed's `TRIP_CREATED`; `onPlanDeleted` only marks the copy. Asking for an itinerary publishes nothing until it finishes. | Phase 10. |
+| 3. Feed entries carry only IDs | True. `VOTE_CHANGED` has `targetType`, `up`, `down`; `COMMENT_CREATED` has `itemId`, `dayNumber`, `planTitle`, `preview`, but no item title. | Phase 10. |
+| 4. No list of proposals; chat never sees their status | True. `AssistantProposalController` serves only `/{id}`, `/apply`, `/reject`. `PROPOSAL_APPLIED` and `PROPOSAL_REJECTED` are published, but `ProposalService.expireDue` and the STALE refusal publish nothing, and api-chat never updates the message's `AssistantInfo`. | Phase 11. |
+| 5. Chat polls don't exist | True: nothing in api-chat mentions polls. | Phase 13, if decided (see below). |
+| 6. Push `data` is only documented for `TRIP_COMMENT` | Every push already carries `data.type` and its IDs: `CHAT_MESSAGE`, `TRIP_COMMENT`, `ASSISTANT_REPLY`, `EXPENSE_CREATED` (api-chat), `ITINERARY_FINISHED`, `TRAVEL_DOCUMENTS_REMINDER` (api-destination), `EXPENSE_REMINDER` (api-expense). Only the documentation is missing. | Phase 8, documentation only. |
+| 7. The verification link hits the API and shows raw JSON | Half true. The link is `app.base-url` (the gateway) + `/api/v1/users/verify-email?token=`. A good token gets a small HTML page ("Email verified! You can close this tab"), not JSON, but an unknown or used token gets the JSON error body. Invitations already link to `app.frontend-url`. | Phase 8: link to the frontend's `/verify-email?token=` page, which calls the API. |
+| 8. `GET /api/v1/users` is open; no way to find someone to chat with | True: `UserPolicy.canGetAll` returns true, so any signed-in user can page through every user. `GET /api/v1/users/user-profiles` is just as open. Private chats can be started with anyone (`ConversationPolicy.canCreate` checks only sign-in). | Phases 8 and 12. |
+| 9. `GET /users/{id}` may leak email or phone | Not a leak: `UserResponse` is `id`, names, `role`, `createdAt`, `disabledAt`, `deletedAt`. No email, no phone. The role and disabled state are more than other users need, though. | Phase 8: leave `/users/{id}` open, as chats and groups show names; the listing becomes staff only. |
+| 10. 402 is undocumented | `InsufficientTokensException` is never thrown: no endpoint returns 402. 409 comes only from applying a stale or expired proposal. 429 comes from the visa reminder, Huddle AI's daily limit and expense reminders. Business-rule refusals are 422 (`IllegalStateException`), told apart only by their English message. | Phase 8: remove the dead exception, add a machine-readable `code` to the error body, document each endpoint's 409, 422 and 429. |
+
+## Decisions needed
+
+| # | Question | Recommendation |
+|---|---|---|
+| A | Chat polls: build them, or cut them from the design? | Build a small version in api-chat (Phase 13): it is self-contained, and the design leans on it in the side panel. |
+| B | Who may start a private chat? | Only people who share an active group with you, or staff. Existing private chats stay. |
+| C | Error codes: add a `code` to every error body? | Yes, so the apps can tell "no license" from "not a member" and "quota used up" from other 422s without reading messages. |
+| D | Should the access endpoint also return Huddle AI's daily allowance? | No: api-chat owns that limit. Phase 11 adds it to api-chat as `GET /api/v1/chats/assistant/allowance` instead, if wanted. |
+
+## Phase 8: quick fixes and the error contract (common, user, chat, all READMEs)
+
+> **Built.** Changes from what follows:
+> - Codes were given to the refusals the trip, chat, expense, group and checkout screens branch on, in `TripErrorCodes`, `ChatErrorCodes`, `ExpenseErrorCodes`, `GroupErrorCodes` and `PaymentErrorCodes`. The other refusals (about 200, mostly form rules and staff tools) answer `RULE_BROKEN`.
+> - No status changed: `AI_PAUSED` and `AI_DAILY_LIMIT` stay 422.
+> - `POST /verify-email` answers 404 `NOT_FOUND` for an unknown or used token, with no `TOKEN_UNKNOWN` or `TOKEN_USED`: a used token is cleared, so the two can't be told apart.
+> - `app.base-url` is gone. The welcome email's `appUrl` pointed at the gateway too, and now opens the web app.
+> - "Staff" for the listings is Admin, Support and Inspector.
+> - The push `data` contract and the codes the apps need most are in the root README's "Client contracts".
+
+- **Error codes (CMN-7):** `ErrorResponse` gains `code`, a stable string such as `NO_LICENSE`, `NOT_A_MEMBER`, `QUOTA_USED_UP`, `PROPOSAL_STALE`, `REMINDER_TOO_SOON`, `PLAN_READ_ONLY`. Add a `BusinessRuleException(code, message)` mapped to 422, and give `ConflictException` and `TooManyRequestsException` an optional code. Existing throwers keep their status. Remove `InsufficientTokensException` and its 402 mapping.
+- **403 reasons:** an `AccessDeniedException` stays a bare 403 (Spring Security can't say why). The access endpoint (Phase 9) is how the app learns why before it calls.
+- **Verification link:** api-user gets `app.frontend-url`; the email links to `{frontend-url}/verify-email?token=`. `GET /verify-email` stays for links already sent, and `POST /api/v1/users/verify-email {token}` is added for the page to call, returning 204 or a coded error (`TOKEN_UNKNOWN`, `TOKEN_USED`).
+- **User listing:** `UserPolicy.canGetAll` and `UserProfilePolicy.canGetAll` become Admin or Support. Single reads and `/batch` stay open to signed-in users.
+- **Docs:** each service README gets an "Errors" table (endpoint, status, code, when). The root README gets the push `data` contract: each `type`, its IDs, who sends it and where it deep-links.
+- **Requirements:** CMN-7 (every refusal has a code), USR-12 (users are listed by staff only).
+
+## Phase 9: access and quota status (api-destination)
+
+- **Endpoint:** `GET /api/v1/destinations/me/access`, for any signed-in user:
+  `{self: {hasAccess, graceUntil, itineraryQuota: {limit, used, resetsAt}}, groups: [{groupId, hasAccess, graceUntil, itineraryQuota}]}`.
+  - `groups` are the caller's groups from api-destination's own member copy, so it never says anything about a group they aren't in.
+  - `hasAccess` and `limit` reuse `AccessService.hasEntitlement` and `quotaOf`; `limit` is null for unlimited.
+  - `used` reads `destination_ai_quota_usage` for this month (`QuotaRepository.usedIn`); `resetsAt` is the start of next month, UTC, as `period()` counts.
+  - `graceUntil` is set only while access holds through the grace: the latest current period's end plus `access-grace-hours`.
+- **Quota refusal:** the 422 from `ItineraryService` gets `code` `NO_LICENSE` or `QUOTA_USED_UP`.
+- **Requirement:** DST-17 (and FR-40): a user sees their own and their groups' access and quota, and nothing about other groups.
+
+## Phase 10: live plan changes and readable feed entries (amqp, destination, chat)
+
+- **New `TripActivityType` values:**
+  - `PLAN_UPDATED`, params `title`, `startDate`, `endDate`, `destinationIds` (comma-separated), `version`;
+  - `PLAN_DELETED`, params `title`; its travellers are read before the plan is deleted;
+  - `ITINERARY_STARTED`, params `itineraryId`, published when an itinerary is asked for (the quota taken);
+  - `PROPOSAL_EXPIRED` and `PROPOSAL_STALE` (used in Phase 11).
+- **Publishing:** `TripPlanService.update` and `delete`, and `ItineraryService.request`, call `TripNotifier.activity`. Not `replayLive`: a replay changes nothing for travellers. They reach apps as `TRIP_UPDATED` like every other activity; no new socket type.
+- **Titles in params:** `VOTE_CHANGED`, `COMMENT_CREATED`, `COMMENT_UPDATED` and `ITINERARY_EDITED` add `itemTitle` (the item's title, or the plan place's name for votes on places) and `planTitle`. They are read in the same transaction, so no extra query per entry later.
+- **Feed (api-chat):** `PLAN_DELETED` and `ITINERARY_STARTED` become feed entries; `PLAN_UPDATED` collapses like votes, one per plan per 10 minutes. The feed's `params` carry `itemTitle` and `planTitle` through.
+- **Requirements:** DST-18 (plan changes, deletions and new itineraries are sent to every traveller), CHT-15 (feed entries name what they concern).
+
+## Phase 11: proposals listed and kept current (destination, chat)
+
+- **List:** `GET /api/v1/destinations/trip-plans/{planId}/assistant-proposals?status=&cursor=&limit=`, newest first, for whoever reads the plan. `status` takes one or more of PROPOSED, APPLIED, REJECTED, STALE, EXPIRED.
+- **Status events:** `expireDue` publishes `PROPOSAL_EXPIRED` for each one; the STALE refusal on apply publishes `PROPOSAL_STALE` after it commits (in its own transaction, as the apply rolls back).
+- **Chat message (api-chat):** on `PROPOSAL_APPLIED`, `REJECTED`, `EXPIRED` and `STALE`, find the message whose `assistant.proposalId` matches, set `assistant.proposalStatus`, and send `MESSAGE_UPDATED` to the chat. Idempotent: an older status never overwrites a newer one.
+- **Optional (decision D):** `GET /api/v1/chats/assistant/allowance` → `{limit, used, resetsAt}`.
+- **Requirements:** DST-19 (proposals listed by status), CHT-16 (Huddle AI messages show their proposal's current status).
+
+## Phase 12: finding people to chat with (chat)
+
+- **Contacts:** `GET /api/v1/chats/contacts?cursor=&limit=` returns the user IDs who share an active group chat with the caller, minus blocks either way, with the groups they share. The app gets names and pictures from `/api/v1/users/batch` and filters by name itself; no server-side name search, so no directory of all users.
+- **Private chats (decision B):** `ConversationPolicy.canCreate` requires a shared active group chat, or the caller to be staff. A chat that already exists still opens.
+- **Requirement:** CHT-17 (private chats start only between people who share a group).
+
+## Phase 13: chat polls (chat), if decision A is "build"
+
+- **Message kind `POLL`:** `{question, options: [{id, label}] (2 to 6), isMultipleChoice, closesAt (optional, at most 14 days)}`, in group chats only, embedded in the Mongo message.
+- **Endpoints:** `POST /api/v1/chats/messages/{id}/poll-votes {optionIds}` (replaces the caller's vote), `DELETE` the same to withdraw, `POST /api/v1/chats/messages/{id}/poll/close` (its author or a group admin).
+- **Counts:** kept on the message (`votes` per option, `voterIds` per option), updated with one atomic Mongo update per vote; each change sends `MESSAGE_UPDATED`, collapsed to at most one per second per poll.
+- **Closing:** a job closes polls past `closesAt`; closed polls refuse votes (422, `POLL_CLOSED`).
+- **Feed:** `POLL_CREATED` entries; no pushes for votes.
+- **Requirement:** CHT-18 (one vote per member per poll, counts always match the votes).
+
+## Second round summary
+
+| Phase | Scope | Services | New tables | Depends on |
+|---|---|---|---|---|
+| 8 | Error codes, verification link, user listing, push and error docs | common, user, chat, every README | none | none |
+| 9 | Access and quota status | destination | none | 8 (codes) |
+| 10 | Live plan changes, titles in feed entries | amqp, destination, chat | none | none |
+| 11 | Proposal list and status in chat | destination, chat | none | 10 (new types) |
+| 12 | Contacts, private chats between group members | chat | none | none |
+| 13 | Chat polls (if decided) | chat | none (Mongo fields) | none |

@@ -43,6 +43,7 @@ public class SecurityConfig implements BaseSecurityConfig {
                         .requestMatchers("/swagger-ui/**").permitAll()
                         .requestMatchers("/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/verify-email").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/users/verify-email").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/users/forgot-password").permitAll()
                         .anyRequest().authenticated()
                 )

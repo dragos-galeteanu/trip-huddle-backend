@@ -8,6 +8,7 @@ import com.triphuddle.api.user.dto.ForgotPasswordRequest;
 import com.triphuddle.api.user.dto.RegisterRequest;
 import com.triphuddle.api.user.dto.UpdateUserRequest;
 import com.triphuddle.api.user.dto.UserResponse;
+import com.triphuddle.api.user.dto.VerifyEmailRequest;
 import com.triphuddle.api.user.dto.UserSummaryResponse;
 import com.triphuddle.api.user.entity.User;
 import com.triphuddle.api.user.service.PasswordResetService;
@@ -88,7 +89,20 @@ public class UserController extends BaseJpaController<User, RegisterRequest, Upd
     }
 
     /**
-     * Verify an email address from the link in the verification email.
+     * Verify an email address from the app's page that the verification email links to.
+     *
+     * @param request the token from the link
+     * @return an empty 204 response; 404 if the token is unknown or was already used
+     */
+    @PostMapping("/verify-email")
+    @PublicEndpoint("the single-use token in the link is the credential")
+    public ResponseEntity<Void> verifyEmailFromApp(@Valid @RequestBody VerifyEmailRequest request) {
+        userService.verifyEmail(request.getToken());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Verify an email address from a link sent before the links opened the app; kept until those links are gone.
      *
      * @param token the email verification token
      * @return a small HTML page confirming the verification

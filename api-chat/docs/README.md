@@ -367,11 +367,27 @@ sequenceDiagram
 
 ## Push notifications
 
-For each new message, the service publishes a `SendPushRequest` to the notification service. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
+Every push's `data` (its `type` and IDs) is listed in the root README, under [Client contracts](../../README.md#client-contracts).
+
+For each new message, the service publishes a `SendPushRequest` to the notification service. Its `data` has `type` `CHAT_MESSAGE` with `conversationId`, `messageId` and `senderId`. Its recipients are the active participants except the sender, anyone who muted the conversation, anyone who blocks the sender, and disabled or deleted users.
 
 **New expenses** (`ExpenseChangedEvent` of type `EXPENSE_CREATED`) are pushed the same way as comments, below, with the title "New expense" and the body "Dinner: 84.50 EUR".
 
 **Comments on trips:** for a `TripActivityEvent` of type `COMMENT_CREATED` on a group's trip, the push goes to the travellers who are active in the group's chat, with the same exclusions: the author, anyone who muted the group's chat, anyone who blocks the author, and inactive users. Its title is the plan's title, its body the comment's first 140 characters, and its `data` has `type` `TRIP_COMMENT` with `planId`, `itineraryId`, `itemId` and `commentId`. api-destination leaves this push to this service so the group chat's mute silences its trip too.
+
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `ASSISTANT_GROUP_CHATS_ONLY` | 422 | asking Huddle AI outside a group chat |
+| `ASSISTANT_BUSY` | 422 | asking Huddle AI while it is still answering in that chat |
+| `ASSISTANT_DAILY_LIMIT` | 429 | asking Huddle AI more than `app.chat.assistant.max-requests-per-user-per-day` times today |
+| `CONVERSATION_READ_ONLY` | 422 | sending to a conversation that no longer takes messages |
+| `USER_UNAVAILABLE` | 422 | messaging a user who was disabled or deleted |
+
+A block between the two is refused with 403 `ACCESS_DENIED`.
 
 ## Messages
 

@@ -10,7 +10,7 @@ class ExceptionsTest {
     void eachCanBeRaisedWithOrWithoutAMessage() {
         assertThat(new ResourceNotFoundException()).hasMessage(null);
         assertThat(new InvalidFilterException()).hasMessage(null);
-        assertThat(new InsufficientTokensException()).hasMessage(null);
-        assertThat(new InsufficientTokensException("none left")).hasMessage("none left");
+        assertThat(new BusinessRuleException("QUOTA_USED_UP", "used up")).isInstanceOf(IllegalStateException.class)
+                .hasMessage("used up").extracting(BusinessRuleException::getCode).isEqualTo("QUOTA_USED_UP");
     }
 }

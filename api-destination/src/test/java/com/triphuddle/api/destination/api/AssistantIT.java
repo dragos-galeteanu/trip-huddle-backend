@@ -298,6 +298,7 @@ class AssistantIT extends TripApiSupport {
             call(put(ITINERARIES + "/" + itinerary + "/days/1/order"), Caller.CUSTOMER, admin, reversed);
 
             decide(proposalId, "apply", ana).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PROPOSAL_STALE"))
                     .andExpect(jsonPath("$.message").value(containsString("day changed")));
             assertThat(body(call(get(PROPOSALS + "/" + proposalId), Caller.CUSTOMER, ana)).get("status").asText())
                     .isEqualTo("STALE");
@@ -309,7 +310,8 @@ class AssistantIT extends TripApiSupport {
             UUID byTraveller = proposed(proposal("ADD_ITEMS", itinerary, 2, item("Fado", ""), "", ""));
             clock.advance(Duration.ofHours(49));
 
-            decide(byTraveller, "apply", ana).andExpect(status().isConflict());
+            decide(byTraveller, "apply", ana).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PROPOSAL_EXPIRED"));
             contentJobs.run();
 
             assertThat(body(call(get(PROPOSALS + "/" + byJob), Caller.CUSTOMER, ana)).get("status").asText())

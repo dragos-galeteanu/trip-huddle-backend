@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 /**
- * Users are readable by any signed-in user; a user is changed by themselves or by Admin or Support.
+ * A user is readable by any signed-in user and listed by staff; a user is changed by themselves or by Admin or Support.
  */
 @Component("UserPolicy")
 public class UserAuthorizationPolicy implements BaseAuthorizationPolicy<RegisterRequest, UpdateUserRequest, UUID> {
@@ -24,9 +24,15 @@ public class UserAuthorizationPolicy implements BaseAuthorizationPolicy<Register
         return true;
     }
 
+    /**
+     * Only staff list every user's users: others find people through the groups and chats they share.
+     *
+     * @param authentication the caller
+     * @return true for Admin, Support and Inspector
+     */
     @Override
     public boolean canGetAll(Authentication authentication) {
-        return true;
+        return isAdminOrSupportOrInspector(authentication);
     }
 
     /**

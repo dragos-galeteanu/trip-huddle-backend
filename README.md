@@ -309,14 +309,14 @@ These describe what the current code does.
 ### Non-functional
 
 - NFR-1 **Security.** Every request carries a Firebase token, checked at the gateway and again by the service. Every operation is decided by the resource's authorization policy. The Stripe webhook is verified by signature.
-- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied.
+- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied. Anyone signed in reads one user's name, but only staff list users.
 - NFR-3 **Loose coupling.** Services talk only through RabbitMQ, never over HTTP. A stopped service delays work but doesn't fail other services' requests.
 - NFR-4 **Reliability.** Every consumer can take the same message twice. Failed messages are retried three times, then go to a dead-letter queue. Messages are published only after their transaction commits. Payments use idempotency keys.
 - NFR-5 **Scalability.** Services are stateless and run as several instances. Scheduled jobs share work with `SKIP LOCKED`. Real-time events reach every instance through the STOMP relay.
 - NFR-6 **Cost control.** AI usage is capped per day (a token budget and a hard limit) and per user. Content is shared, so it is written once. Unchanged embeddings aren't redone.
 - NFR-7 **Data integrity.** Uniqueness is enforced in the database, not only in code. Records are soft-deleted (`deletedAt`), except a few personal rows that privacy requires removing.
 - NFR-8 **Consistency.** Copies of other services' data are eventually consistent. Updates carry a time or ID, so late and repeated events do no harm.
-- NFR-9 **Observability.** Every service sends traces to Zipkin, and errors come back in one `ErrorResponse` shape.
+- NFR-9 **Observability.** Every service sends traces to Zipkin, and errors come back in one `ErrorResponse` shape, with a `code` clients can branch on.
 - NFR-10 **Localisation.** Content, guidance and answers are written in the reader's language, with English as the fallback.
 - NFR-11 **Lists that move.** Feeds and work queues use cursor pagination, so items arriving or leaving don't repeat or skip.
 
@@ -517,11 +517,35 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 |---|---|
 | Service discovery | every service registers with Eureka; the gateway routes to `lb://<SERVICE-NAME>` |
 | Resilience | a circuit breaker and a 60s time limit per route at the gateway |
-| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 402, 403, 404, 409, 422, 429, 500 |
+| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape, `{timestamp, status, error, code, path, message, validationErrors}`: 400, 403, 404, 409, 422, 429, 500. Clients branch on `code` (see [Client contracts](#client-contracts)) |
 | API documentation | each API service serves OpenAPI at `/api-docs`; the gateway exposes it at `/<service>/v3/api-docs` |
 | Tracing | every service reports to Zipkin at `http://zipkin:9411` |
 | Pagination | `page` (from 1) and `pageSize` (up to 100) in, `Paginated<T>` out. Feeds and work queues use cursors instead: `cursor` and `limit` in, `CursorPaginated<T>` out |
 | Real time | `api-chat` serves STOMP over WebSocket at `/ws/chats`, relayed through RabbitMQ's STOMP plugin so every instance reaches every client |
+
+### Client contracts
+
+**Errors.** Every refusal carries a `code`. The general ones come from [common](common/docs/README.md#error-responses): `VALIDATION_FAILED`, `MALFORMED_REQUEST`, `INVALID_FILTER` (400), `ACCESS_DENIED` (403), `NOT_FOUND` (404), `CONFLICT` (409), `RULE_BROKEN`, `ALREADY_EXISTS` (422), `TOO_MANY_REQUESTS` (429), `INTERNAL_ERROR` (500). Each service lists its own codes under "Errors" in its README. The ones the apps are most likely to need:
+
+| Status | Codes |
+|---|---|
+| 409 | `PROPOSAL_STALE`, `PROPOSAL_EXPIRED` (api-destination) |
+| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
+| 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
+
+No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs.
+
+**Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings:
+
+| `type` | Sent by | To | `data` | Opens |
+|---|---|---|---|---|
+| `CHAT_MESSAGE` | api-chat | a conversation's active participants but the sender, unless muted or blocking | `conversationId`, `messageId`, `senderId` | the conversation, at the message |
+| `ASSISTANT_REPLY` | api-chat | the group chat's members who haven't muted it, the asker included | `conversationId`, `messageId` | the group chat, at Huddle AI's answer |
+| `TRIP_COMMENT` | api-chat | a group trip's travellers in the group chat but the author, unless muted or blocking | `planId`, `itineraryId`, `itemId`, `commentId` | the itinerary item's comments |
+| `EXPENSE_CREATED` | api-chat | a group trip's travellers in the group chat but whoever recorded it, unless muted or blocking | `planId`, `expenseId` | the expense |
+| `ITINERARY_FINISHED` | api-destination | whoever asked for the itinerary | `planId`, `itineraryId`, `status` (`READY` or `FAILED`) | the itinerary, or the trip to try again |
+| `TRAVEL_DOCUMENTS_REMINDER` | api-destination | the reminded traveller | `planId` | the user's travel documents |
+| `EXPENSE_REMINDER` | api-expense | the reminded debtor | `planId`, `planUrl` | the trip's balances |
 
 ### What a deployment needs
 

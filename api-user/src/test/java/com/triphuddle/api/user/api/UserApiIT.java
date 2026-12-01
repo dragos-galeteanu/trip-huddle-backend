@@ -178,7 +178,28 @@ class UserApiIT {
     // --- reading --------------------------------------------------------------------------------------------------
 
     @Test
-    void anySignedInUserReadsTheDirectoryButNotContactDetails() throws Exception {
+    void theAppsVerificationPageVerifiesOnceAndThenGetsACodedNotFound() throws Exception {
+        UUID userId = UserTestData.insertUser(jdbc, false);
+        UUID token = UUID.randomUUID();
+        jdbc.update("update users set email_verification_token = ? where id = ?", token, userId);
+
+        mvc.perform(post(USERS + "/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token + "\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(USERS + "/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token + "\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(post(USERS + "/verify-email").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        assertThat(jdbc.queryForObject("select email_verified from users where id = ?", Boolean.class, userId))
+                .isTrue();
+    }
+
+    @Test
+    void anySignedInUserReadsOneUserWithoutContactDetailsButOnlyStaffListThemAll() throws Exception {
         UUID someone = UserTestData.insertUser(jdbc, true);
 
         mvc.perform(get(USERS + "/" + someone).with(Caller.CUSTOMER.request()))
@@ -187,6 +208,12 @@ class UserApiIT {
                 .andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.phoneNumber").doesNotExist());
         mvc.perform(get(USERS).param("page", "1").param("pageSize", "5").with(Caller.CUSTOMER.request()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get(USERS + "/user-profiles").param("page", "1").param("pageSize", "5")
+                        .with(Caller.CUSTOMER.request()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(USERS).param("page", "1").param("pageSize", "5").with(Caller.SUPPORT.request()))
                 .andExpect(status().isOk());
         mvc.perform(get(USERS + "/" + someone)).andExpect(status().isUnauthorized());
     }

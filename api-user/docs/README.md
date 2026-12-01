@@ -11,7 +11,7 @@ The home of everyone's account: who they are, their public profile, their settin
 ## User stories
 
 - As a new visitor, I sign up with the account I made in Firebase, so that I get a TripHuddle user and a verification email.
-- As a new user, I open the link in that email to verify my address, and get a welcome email.
+- As a new user, I open the link in that email, which opens the app and verifies my address, and get a welcome email.
 - As a signed-in user, I ask for a password reset link by email.
 - As a signed-out user who forgot my password, I type my email address and get a reset link, without the form telling anyone whether the address has an account.
 - As a client showing members, participants or authors, I get the names and pictures of many users in one call.
@@ -42,7 +42,7 @@ sequenceDiagram
 
 - **USR-1** Registering creates one platform user per Firebase account; registering again returns the same user.
 - **USR-2** Each user gets the Customer role and the `userId` and `role` token claims. If Firebase can't be reached, a job sets them later.
-- **USR-3** Email addresses are verified through a single-use link. Verifying sends the welcome email and lets pending group invitations complete.
+- **USR-3** Email addresses are verified through a single-use link, which opens the app's `/verify-email` page; the page sends the token to the API. Verifying sends the welcome email and lets pending group invitations complete.
 - **USR-4** Emails, Firebase UIDs and phone numbers are unique. A user has at most one profile and one preference document.
 - **USR-5** Push device tokens are passed on to `notification`, which owns them.
 - **USR-6** Travel documents hold at most 4 nationalities and 10 residence permits, by ISO country code (plus Kosovo, `XK`). There is no permit for a country of nationality, one per country, and none expired. No document numbers are stored.
@@ -51,6 +51,7 @@ sequenceDiagram
 - **USR-9** The signed-out "forgot password" form needs no token and always answers 202, whether or not the address has an account. It sends at most 3 reset emails per address and 20 per IP address an hour. Addresses and IPs are kept only as hashes, for a day.
 - **USR-10** Any signed-in user can read the names and profile pictures of up to 100 users in one call. Deleted, disabled and unknown users are left out.
 - **USR-11** Users upload their own profile picture (JPEG, PNG or WebP, at most 5 MB, served as 128 and 512 pixel squares) and cover (at most 10 MB, served at most 1600 pixels wide), drawn again without their EXIF. Uploads go only to the user's own paths, staff can remove anyone's picture, and a deleted user's pictures are deleted.
+- **USR-12** Any signed-in user reads one user or profile, without email or phone, but only staff (Admin, Support, Inspector) list every user or profile.
 
 ---
 
@@ -144,10 +145,12 @@ All need a Firebase token except `verify-email` and `forgot-password`.
 | Method and path | Who may call it |
 |---|---|
 | `POST /api/v1/users/register` | any signed-in Firebase account |
-| `GET /api/v1/users/verify-email?token=` | public (link in the verification email) |
+| `POST /api/v1/users/verify-email {token}` | public, from the app's `/verify-email?token=` page; 204, or 404 `NOT_FOUND` if the token is unknown or was already used |
+| `GET /api/v1/users/verify-email?token=` | public; answers a small HTML page. Kept for links sent before they opened the app |
 | `POST /api/v1/users/reset-password` | the signed-in user, for themselves |
 | `POST /api/v1/users/forgot-password` `{email}` | public; always 202. The address is matched ignoring case, and the link goes to the address stored |
-| `GET /api/v1/users`, `GET /api/v1/users/{id}` | any signed-in user |
+| `GET /api/v1/users/{id}` | any signed-in user: `{id, firstName, lastName, role, createdAt, disabledAt, deletedAt}`, no email or phone |
+| `GET /api/v1/users` | Admin, Support, Inspector |
 | `POST /api/v1/users/me/pictures/upload-url {kind, contentType, sizeBytes}` | the signed-in user, with a profile; `kind` is `PROFILE` or `COVER`. Answers `{uploadUrl, method, requiredHeaders, objectPath, expiresAt}` |
 | `PUT /api/v1/users/me/pictures {kind, objectPath}` | the signed-in user; answers the profile |
 | `DELETE /api/v1/users/me/pictures/{kind}` | the signed-in user |
@@ -166,7 +169,7 @@ Profiles live under `/api/v1/users/user-profiles` and preferences under `/api/v1
 
 | Resource | Read | Create and update | Delete |
 |---|---|---|---|
-| Profile | any signed-in user | owner, Admin or Support | owner |
+| Profile | one: any signed-in user; the list: Admin, Support, Inspector | owner, Admin or Support | owner |
 | Preference | owner, or Admin, Support, Inspector | owner, Admin or Support | owner or Admin |
 
 A user has at most one profile and one preference document.
@@ -189,8 +192,8 @@ sequenceDiagram
     U->>F: set claims userId and role
     U->>Q: SendEmailRequest(EMAIL_VERIFICATION)
     U->>Q: UserRegisteredEvent
-    Q->>N: email with verification link
-    C->>U: GET /verify-email?token=
+    Q->>N: email with a link to <frontend-url>/verify-email?token=
+    C->>U: POST /verify-email {token}
     U->>U: emailVerified = true
     U->>Q: UserEmailVerifiedEvent
     U->>Q: SendEmailRequest(WELCOME)
@@ -253,8 +256,7 @@ Without a bucket, upload URLs are refused with a 422, so clients hide the contro
 
 | Property | Default | Meaning |
 |---|---|---|
-| `app.base-url` | `http://localhost:8080` | base of the links placed in emails |
-| `app.frontend-url` | `http://localhost:3000` | base of the links in emails: `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
+| `app.frontend-url` | `http://localhost:3000` | the web app, base of every link in emails: `<frontend-url>/verify-email?token=` to verify, `<frontend-url>` itself in the welcome email, `<frontend-url>/support/tickets/<ticketId>` for tickets, `<frontend-url>/account/subscriptions/<subscriptionId>` for subscriptions |
 | `app.firebase-role-sync.interval-ms` | `60000` | pause between role sync runs |
 | `app.user.pictures.bucket` | empty (`USER_PICTURES_BUCKET`) | the bucket for profile and cover pictures; empty turns uploads off |
 | `app.user.pictures.max-size-bytes` | `10485760` | the largest upload, a cover's; a profile picture may have 5 MB |

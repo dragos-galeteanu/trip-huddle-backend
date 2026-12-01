@@ -18,6 +18,7 @@ import com.triphuddle.api.chat.entity.MessageKind;
 import com.triphuddle.api.chat.mapper.ChatMessageMapper;
 import com.triphuddle.api.chat.repository.ChatMessageRepository;
 import com.triphuddle.api.chat.repository.UserBlockRepository;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.TooManyRequestsException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,19 +101,21 @@ public class AssistantService {
      */
     public void requireAllowed(Conversation conversation, UUID userId) {
         if (conversation.getType() != ConversationType.GROUP) {
-            throw new IllegalStateException("Huddle AI answers in group chats only");
+            throw new BusinessRuleException(ChatErrorCodes.ASSISTANT_GROUP_CHATS_ONLY,
+                    "Huddle AI answers in group chats only");
         }
         // Two requests at the same moment can both pass; the second then waits its turn like any other.
         if (mongoTemplate.exists(pending().addCriteria(Criteria.where("conversationId").is(conversation.getId())),
                 ChatMessage.class)) {
-            throw new IllegalStateException("Huddle AI is still answering");
+            throw new BusinessRuleException(ChatErrorCodes.ASSISTANT_BUSY, "Huddle AI is still answering");
         }
         Instant dayStart = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC)
                 .toInstant();
         long today = mongoTemplate.count(new Query(Criteria.where("kind").is(MessageKind.ASSISTANT)
                 .and("assistant.requestedBy").is(userId).and("createdAt").gte(dayStart)), ChatMessage.class);
         if (today >= properties.maxRequestsPerUserPerDay()) {
-            throw new TooManyRequestsException("You've asked Huddle AI %d times today; try again tomorrow"
+            throw new TooManyRequestsException(ChatErrorCodes.ASSISTANT_DAILY_LIMIT,
+                    "You've asked Huddle AI %d times today; try again tomorrow"
                     .formatted(properties.maxRequestsPerUserPerDay()));
         }
     }

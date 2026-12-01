@@ -96,7 +96,7 @@ Every route needs a valid Firebase JWT except:
 | `GET /api/v1/platform/countries/**`, `currencies/**`, `languages/**` | reference data |
 | `GET /api/v1/licenses`, `GET /api/v1/licenses/*`, `GET /api/v1/licenses/*/price` | the license catalog and price quotes, e.g. for a pricing page |
 | `POST /api/v1/groups/invitations/accept`, `/reject` | the invitee may have no account; the token is the proof |
-| `/api/v1/users/verify-email` | opened from the verification email |
+| `/api/v1/users/verify-email` | the app's verification page posts the token from the email; the old `GET` links still work |
 | `/api/v1/users/forgot-password` | permitted here; no service route behind it yet |
 | `/api/v1/payments/webhook`, `/api/v1/payments/webhook/**` | Stripe calls it without a token; `api-payment` checks the Stripe signature |
 | `/ws/chats/**` | browsers cannot put a token on the WebSocket handshake; `api-chat` checks the one in the STOMP CONNECT frame |

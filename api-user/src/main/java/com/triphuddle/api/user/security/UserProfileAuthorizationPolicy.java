@@ -35,9 +35,15 @@ public class UserProfileAuthorizationPolicy implements BaseAuthorizationPolicy<C
         return true;
     }
 
+    /**
+     * Only staff list every user's profiles: others find people through the groups and chats they share.
+     *
+     * @param authentication the caller
+     * @return true for Admin, Support and Inspector
+     */
     @Override
     public boolean canGetAll(Authentication authentication) {
-        return true;
+        return isAdminOrSupportOrInspector(authentication);
     }
 
     @Override

@@ -144,9 +144,11 @@ class ExpenseIT extends ExpenseApiSupport {
             call(post(expensesOf(plan)), outsider, expense(outsider, 100, "EUR", "EQUAL", equally(outsider)))
                     .andExpect(status().isForbidden());
             call(post(expensesOf(plan)), ana, expense(ana, 100, "USD", "EQUAL", equally(ana)))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("CURRENCY_NOT_ACTIVE"));
             call(post(expensesOf(plan)), ana, expense(outsider, 100, "EUR", "EQUAL", equally(ana)))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("NOT_A_TRAVELLER"));
             call(post(expensesOf(plan)), ana, expense(ana, 100, "EUR", "EQUAL", equally(ana, outsider)))
                     .andExpect(status().isUnprocessableEntity());
             call(post(expensesOf(plan)), ana, expense(ana, 100, "EUR", "EXACT", List.of(
@@ -226,7 +228,8 @@ class ExpenseIT extends ExpenseApiSupport {
             record(ana, expense(ana, 9000, "EUR", "EQUAL", equally(admin, ana, bob)));
             String settle = EXPENSES + "/plans/" + plan + "/settlements";
 
-            call(post(settle), bob, settlement(bob, ana, 3001, "EUR")).andExpect(status().isUnprocessableEntity());
+            call(post(settle), bob, settlement(bob, ana, 3001, "EUR")).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("SETTLEMENT_TOO_LARGE"));
             call(post(settle), bob, settlement(bob, ana, 100, "RON")).andExpect(status().isUnprocessableEntity());
             call(post(settle), bob, settlement(bob, bob, 100, "EUR")).andExpect(status().isUnprocessableEntity());
             call(post(settle), bob, settlement(admin, ana, 100, "EUR")).andExpect(status().isForbidden());
@@ -289,8 +292,10 @@ class ExpenseIT extends ExpenseApiSupport {
                     .isInstanceOfSatisfying(SendPushRequest.class,
                             push -> assertThat(push.recipientUserIds()).containsExactly(bob)));
 
-            call(post(remind), ana, Map.of("userId", bob)).andExpect(status().isTooManyRequests());
-            call(post(remind), bob, Map.of("userId", ana)).andExpect(status().isUnprocessableEntity());
+            call(post(remind), ana, Map.of("userId", bob)).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("REMINDER_TOO_SOON"));
+            call(post(remind), bob, Map.of("userId", ana)).andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("NOTHING_OWED"));
             call(post(remind), ana, Map.of("userId", ana)).andExpect(status().isUnprocessableEntity());
             call(post(remind), ana, Map.of("userId", admin, "currency", "RON"))
                     .andExpect(status().isUnprocessableEntity());
@@ -344,7 +349,8 @@ class ExpenseIT extends ExpenseApiSupport {
             copies.onGroupDeleted(new GroupDeletedEvent(groupId, "Lisbon trip"));
 
             call(post(expensesOf(plan)), ana, expense(ana, 100, "EUR", "EQUAL", equally(ana)))
-                    .andExpect(status().isUnprocessableEntity());
+                    .andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("PLAN_READ_ONLY"));
             call(delete(EXPENSES + "/" + dinner), ana, null).andExpect(status().isUnprocessableEntity());
             call(get(expensesOf(plan)), bob, null).andExpect(status().isOk());
 

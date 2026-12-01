@@ -13,6 +13,7 @@ import com.triphuddle.api.expense.repository.ExpenseReminderRepository;
 import com.triphuddle.api.expense.repository.ExpenseRepository;
 import com.triphuddle.api.expense.repository.ExpenseTripPlanRepository;
 import com.triphuddle.api.expense.repository.SettlementRepository;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.exception.TooManyRequestsException;
 import lombok.RequiredArgsConstructor;
@@ -87,7 +88,8 @@ public class SettlementService {
         ExpenseTripPlan plan = planRepository.lockByPlanId(planId).filter(found -> found.getOwnerType() != null)
                 .orElseThrow(() -> new ResourceNotFoundException("Plan with id=%s not found".formatted(planId)));
         if (!tripAccess.isOpen(plan)) {
-            throw new IllegalStateException("The trip's expenses can no longer change");
+            throw new BusinessRuleException(ExpenseErrorCodes.PLAN_READ_ONLY,
+                    "The trip's expenses can no longer change");
         }
         if (!userId.equals(request.getFromUserId()) && !userId.equals(request.getToUserId())
                 && !tripAccess.isGroupAdmin(plan, userId)) {
@@ -102,7 +104,8 @@ public class SettlementService {
         long owed = BalanceCalculator.netOf(balances, currency, request.getToUserId());
         long most = Math.min(owes, owed);
         if (request.getAmountMinor() > most) {
-            throw new IllegalStateException("At most %s can be settled between them".formatted(
+            throw new BusinessRuleException(ExpenseErrorCodes.SETTLEMENT_TOO_LARGE,
+                    "At most %s can be settled between them".formatted(
                     Money.format(Math.max(most, 0), currency)));
         }
         Settlement settlement = new Settlement();
@@ -132,7 +135,8 @@ public class SettlementService {
         Settlement settlement = find(settlementId);
         ExpenseTripPlan plan = tripAccess.require(settlement.getPlanId());
         if (!tripAccess.isOpen(plan)) {
-            throw new IllegalStateException("The trip's expenses can no longer change");
+            throw new BusinessRuleException(ExpenseErrorCodes.PLAN_READ_ONLY,
+                    "The trip's expenses can no longer change");
         }
         settlement.setDeletedAt(clock.instant());
         settlementRepository.saveAndFlush(settlement);
@@ -181,11 +185,12 @@ public class SettlementService {
             }
         }
         if (currency == null) {
-            throw new IllegalStateException("They don't owe you anything on this trip");
+            throw new BusinessRuleException(ExpenseErrorCodes.NOTHING_OWED, "They don't owe you anything on this trip");
         }
         if (reminderRepository.existsByPlanIdAndFromUserIdAndToUserIdAndCreatedAtAfter(planId, userId,
                 request.getUserId(), clock.instant().minus(REMINDER_EVERY))) {
-            throw new TooManyRequestsException("You already reminded them about this trip in the last 24 hours");
+            throw new TooManyRequestsException(ExpenseErrorCodes.REMINDER_TOO_SOON,
+                    "You already reminded them about this trip in the last 24 hours");
         }
         ExpenseReminder reminder = new ExpenseReminder();
         reminder.setPlanId(planId);

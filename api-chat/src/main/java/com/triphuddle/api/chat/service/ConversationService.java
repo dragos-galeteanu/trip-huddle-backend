@@ -24,6 +24,7 @@ import com.triphuddle.api.chat.repository.SupportTicketRepository;
 import com.triphuddle.api.chat.repository.UserBlockRepository;
 import com.triphuddle.api.chat.security.ChatAccess;
 import com.triphuddle.common.dto.CursorPaginated;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.InvalidFilterException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -294,7 +295,7 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public void requireWritable(Conversation conversation, UUID userId) {
         if (conversation.getReadOnlyAt() != null) {
-            throw new IllegalStateException("This conversation is read-only");
+            throw new BusinessRuleException(ChatErrorCodes.CONVERSATION_READ_ONLY, "This conversation is read-only");
         }
         if (!chatUserService.findInactive(List.of(userId)).isEmpty()) {
             throw new IllegalStateException("Your account cannot send messages");
@@ -312,7 +313,7 @@ public class ConversationService {
             throw new AccessDeniedException("You cannot message this user");
         }
         if (!chatUserService.findInactive(List.of(otherUserId)).isEmpty()) {
-            throw new IllegalStateException("This user is no longer available");
+            throw new BusinessRuleException(ChatErrorCodes.USER_UNAVAILABLE, "This user is no longer available");
         }
     }
 

@@ -480,7 +480,8 @@ class VotesCommentsAndRemindersIT extends TripApiSupport {
                     }));
 
             call(post(reminders()), Caller.CUSTOMER, admin, Map.of("userId", ana))
-                    .andExpect(status().isTooManyRequests());
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("REMINDER_TOO_SOON"));
             call(post(reminders()), Caller.CUSTOMER, admin, Map.of("userId", bob)).andExpect(status().isAccepted());
             clock.advance(Duration.ofHours(25));
             call(post(reminders()), Caller.CUSTOMER, admin, Map.of("userId", ana)).andExpect(status().isAccepted());

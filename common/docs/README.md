@@ -13,13 +13,15 @@ The shared toolbox the API services are built from, so they all look and behave 
 - As a developer adding a resource, I extend the base entity, repository, service, controller and mapper, and get create, read, list, update, disable and delete with the usual rules.
 - As a developer, I write one authorization policy per resource, and `@PreAuthorize` asks it.
 - As a client developer, I get every error in the same `ErrorResponse` shape, and every list in the same paging shape.
+- As a client developer, I tell refusals apart by their `code` ("quota used up" from "no license"), without reading English messages.
 - As a developer, I page through a feed with a cursor, using `PageCursor` and `CursorPaginated.of`.
 
 ## Requirements
 
 - **CMN-1** Every record has an ID, `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`. Lookups leave out deleted, and where asked disabled, records.
 - **CMN-2** Tokens are Firebase JWTs. The `role` claim becomes `ROLE_<ROLE>`, and the caller's platform ID comes from the `userId` claim.
-- **CMN-3** Errors map to 400, 402, 403, 404, 409, 422, 429 or 500, with one body shape.
+- **CMN-3** Errors map to 400, 403, 404, 409, 422, 429 or 500, with one body shape.
+- **CMN-7** Every error body has a `code`: the service's own where it gave one, otherwise the general code for its status. Clients branch on `code`, never on `message`.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
 - **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
@@ -143,14 +145,20 @@ sequenceDiagram
 
 ## Error responses
 
-`GlobalExceptionHandler` turns exceptions into an `ErrorResponse`:
+`GlobalExceptionHandler` turns exceptions into an `ErrorResponse`: `{timestamp, status, error, code, path, message, validationErrors}`. `message` is English for people; `code` is for clients.
 
-| Exception | Status |
-|---|---|
-| `ResourceNotFoundException` | 404 |
-| `AccessDeniedException` | 403 |
-| `IllegalStateException` (a business rule was broken) | 422 |
-| Bean validation failure | 400, with `validationErrors` |
-| `InsufficientTokensException` | 402 |
-| `ConflictException` (the request was based on something that has since changed) | 409 |
-| `TooManyRequestsException` | 429 |
+| Exception | Status | `code` |
+|---|---|---|
+| Bean validation failure | 400 | `VALIDATION_FAILED`, with `validationErrors` |
+| Unreadable body, wrong parameter type, missing header or parameter | 400 | `MALFORMED_REQUEST` |
+| `InvalidFilterException` | 400 | `INVALID_FILTER` |
+| `AccessDeniedException` | 403 | `ACCESS_DENIED` |
+| `ResourceNotFoundException`, no such route | 404 | `NOT_FOUND` |
+| `ConflictException` (the request was based on something that has since changed) | 409 | its own, or `CONFLICT` |
+| `BusinessRuleException` (a business rule was broken) | 422 | its own |
+| any other `IllegalStateException` | 422 | `RULE_BROKEN` |
+| `DataIntegrityViolationException` (a unique rule another request won) | 422 | `ALREADY_EXISTS` |
+| `TooManyRequestsException` | 429 | its own, or `TOO_MANY_REQUESTS` |
+| anything else | 500 | `INTERNAL_ERROR` |
+
+The general codes are in `ErrorCodes`. A service keeps its own in a `*ErrorCodes` class (`TripErrorCodes`, `ChatErrorCodes`, `ExpenseErrorCodes`, `GroupErrorCodes`, `PaymentErrorCodes`) and lists them in its README under "Errors". `BusinessRuleException` is an `IllegalStateException`, so code that catches those still catches it. A 403 never says why: Spring Security refuses before any service code runs.

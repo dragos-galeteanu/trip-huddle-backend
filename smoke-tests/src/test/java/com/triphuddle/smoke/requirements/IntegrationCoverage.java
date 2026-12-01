@@ -42,6 +42,12 @@ final class IntegrationCoverage {
     void cmn6() {
     }
 
+    @Requirement("CMN-7")
+    @CoveredBy({"common:GlobalExceptionHandlerTest", "api-destination:TripsIT", "api-destination:AssistantIT",
+            "api-chat:AssistantIT", "api-expense:ExpenseIT", "api-user:UserApiIT"})
+    void cmn7() {
+    }
+
     @Requirement("MQ-1")
     @CoveredBy({"amqp:MessageSerializationTest", "amqp:RabbitMQConfigTest"})
     void mq1() {
@@ -135,6 +141,12 @@ final class IntegrationCoverage {
     @Requirement({"FR-36", "USR-11"})
     @CoveredBy({"api-user:PicturesIT", "api-user:PicturesWithoutBucketIT"})
     void usr11() {
+    }
+
+    @Requirement("USR-12")
+    @CoveredBy({"api-user:UserApiIT", "api-user:UserAuthorizationPolicyTest",
+            "api-user:UserProfileAuthorizationPolicyTest"})
+    void usr12() {
     }
 
     @Requirement("GRP-1")

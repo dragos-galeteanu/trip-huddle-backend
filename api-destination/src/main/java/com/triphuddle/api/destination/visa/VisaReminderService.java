@@ -1,5 +1,6 @@
 package com.triphuddle.api.destination.visa;
 
+import com.triphuddle.api.destination.trip.TripErrorCodes;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.api.destination.entity.TravellerDocuments;
 import com.triphuddle.api.destination.entity.TripPlan;
@@ -9,6 +10,7 @@ import com.triphuddle.api.destination.repository.TravellerDocumentsRepository;
 import com.triphuddle.api.destination.repository.VisaReminderRepository;
 import com.triphuddle.api.destination.trip.TripNotifier;
 import com.triphuddle.api.destination.trip.TripPlanService;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.TooManyRequestsException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,11 +59,13 @@ public class VisaReminderService {
         boolean hasDocuments = documentsRepository.findByUserIdInAndDeletedAtIsNull(List.of(userId)).stream()
                 .map(TravellerDocuments::getNationalities).anyMatch(nationalities -> !nationalities.isEmpty());
         if (hasDocuments) {
-            throw new IllegalStateException("They already entered their travel documents");
+            throw new BusinessRuleException(TripErrorCodes.DOCUMENTS_ALREADY_ENTERED,
+                    "They already entered their travel documents");
         }
         if (reminderRepository.existsByPlanIdAndUserIdAndCreatedAtAfter(planId, userId,
                 clock.instant().minus(ONCE_EVERY))) {
-            throw new TooManyRequestsException("They were already reminded about this trip in the last 24 hours");
+            throw new TooManyRequestsException(TripErrorCodes.REMINDER_TOO_SOON,
+                    "They were already reminded about this trip in the last 24 hours");
         }
         VisaReminder reminder = new VisaReminder();
         reminder.setPlanId(planId);

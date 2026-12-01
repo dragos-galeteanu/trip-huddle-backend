@@ -130,6 +130,21 @@ All under `/api/v1/expenses`, all needing a token.
 - **Read-only trips:** a deleted plan, or a disabled or deleted group, refuses new and changed expenses and settlements (422); reading goes on.
 - **Retention:** `RetentionJob` (04:15 daily) removes the expenses, shares, settlements and plan copy of groups closed longer than `app.expense.retention-days` (365).
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `PLAN_READ_ONLY` | 422 | recording, changing or deleting an expense or settlement on a deleted plan or a closed group |
+| `CURRENCY_NOT_ACTIVE` | 422 | an expense in a currency that is unknown, disabled or deleted |
+| `NOT_A_TRAVELLER` | 422 | an expense whose payer or someone with a part doesn't travel on the trip |
+| `SETTLEMENT_TOO_LARGE` | 422 | a settlement above what its payer owes or its payee is owed |
+| `NOTHING_OWED` | 422 | reminding someone who doesn't owe the caller anything |
+| `REMINDER_TOO_SOON` | 429 | reminding the same traveller about the same trip within 24 hours |
+
+Split errors (amounts that don't add up, percentages that aren't 100) answer `RULE_BROKEN` with a message.
+
 ## Messages
 
 | Direction | Message | Queue or exchange |

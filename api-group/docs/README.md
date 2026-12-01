@@ -181,6 +181,18 @@ The picture is uploaded straight to the bucket (`GROUP_PICTURES_BUCKET`) and the
 
 Without a bucket, upload URLs are refused with a 422 and groups have no picture. A deleted group's picture is deleted.
 
+## Errors
+
+Every error has the body and general codes described in [common](../../common/docs/README.md#error-responses). This service's own codes:
+
+| `code` | Status | When |
+|---|---|---|
+| `INVITATION_PENDING` | 422 | inviting an address that already has a pending invitation to the group |
+| `INVITATION_EXPIRED` | 422 | answering an invitation after it expired |
+| `INVITATION_CLOSED` | 422 | answering an invitation that was already answered or canceled |
+| `ALREADY_A_MEMBER` | 422 | adding someone who is already a member |
+| `LAST_ADMIN` | 422 | a change that would leave the group without an Admin |
+
 ## Messages
 
 | Direction | Message | When |

@@ -63,8 +63,9 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
 
     static final int MAX_SUMMARIES = 100;
 
-    @Value("${app.base-url}")
-    private String baseUrl;
+    // The web app: the verification link opens its /verify-email page, which calls the API.
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
 
     /**
      * Register a Firebase account as a platform user, or return the user it already is.
@@ -133,7 +134,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
     }
 
     private void publishVerificationEmail(User user) {
-        String verificationLink = baseUrl + "/api/v1/users/verify-email?token=" + user.getEmailVerificationToken();
+        String verificationLink = frontendUrl + "/verify-email?token=" + user.getEmailVerificationToken();
         messageProducer.publishAfterCommit(
                 new SendEmailRequest(
                         NotificationEmailType.EMAIL_VERIFICATION,
@@ -184,7 +185,7 @@ public class UserService implements BaseJpaService<User, RegisterRequest, Update
                         user.getEmail(),
                         Map.of(
                                 "firstName", user.getFirstName(),
-                                "appUrl", baseUrl
+                                "appUrl", frontendUrl
                         )
                 ),
                 "",

@@ -22,6 +22,7 @@ import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
 import com.triphuddle.api.destination.repository.PlaceRepository;
 import com.triphuddle.api.destination.repository.TripPlanRepository;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ConflictException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -176,7 +177,8 @@ public class ProposalService {
         if (day == null || !fingerprint(day).equals(proposal.getBaseDayFingerprint())) {
             proposal.setStatus(ProposalStatus.STALE);
             proposalRepository.saveAndFlush(proposal);
-            throw new ConflictException("The day changed since Huddle AI proposed this; ask it again");
+            throw new ConflictException(TripErrorCodes.PROPOSAL_STALE,
+                    "The day changed since Huddle AI proposed this; ask it again");
         }
         itineraryService.applyProposal(itinerary.getId(), day.getDayNumber(), proposal.getType(),
                 proposal.getPayload(), userId, proposal.getId());
@@ -228,12 +230,13 @@ public class ProposalService {
         AssistantProposal proposal = proposalRepository.lockById(proposalId)
                 .orElseThrow(() -> notFound(proposalId));
         if (proposal.getStatus() != ProposalStatus.PROPOSED) {
-            throw new IllegalStateException("The proposal is already %s".formatted(proposal.getStatus()));
+            throw new BusinessRuleException(TripErrorCodes.PROPOSAL_CLOSED,
+                    "The proposal is already %s".formatted(proposal.getStatus()));
         }
         if (proposal.getExpiresAt().isBefore(clock.instant())) {
             proposal.setStatus(ProposalStatus.EXPIRED);
             proposalRepository.saveAndFlush(proposal);
-            throw new ConflictException("The proposal expired; ask Huddle AI again");
+            throw new ConflictException(TripErrorCodes.PROPOSAL_EXPIRED, "The proposal expired; ask Huddle AI again");
         }
         return proposal;
     }

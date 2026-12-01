@@ -86,7 +86,7 @@ class UserServiceTest {
 
     @BeforeEach
     void configure() {
-        ReflectionTestUtils.setField(userService, "baseUrl", "https://api.example");
+        ReflectionTestUtils.setField(userService, "frontendUrl", "https://app.example");
     }
 
     @Nested
@@ -106,7 +106,7 @@ class UserServiceTest {
             SendEmailRequest email = emailOfType(NotificationEmailType.EMAIL_VERIFICATION);
             assertThat(email.recipientEmail()).isEqualTo("ana@example.com");
             assertThat((String) email.templateData().get("verificationLink"))
-                    .startsWith("https://api.example/api/v1/users/verify-email?token=");
+                    .startsWith("https://app.example/verify-email?token=");
             then(messageProducer).should().publishAfterCommit(new UserRegisteredEvent(response.id()), "",
                     UserRegisteredContract.USER_REGISTERED_QUEUE_NAME);
             then(messageProducer).should().publishAfterCommit(any(UserContactUpdatedEvent.class), eq(""), anyString());
@@ -155,7 +155,7 @@ class UserServiceTest {
             then(messageProducer).should().publishAfterCommit(new UserEmailVerifiedEvent(user.getId(), user.getEmail()),
                     "", UserEmailVerifiedContract.USER_EMAIL_VERIFIED_QUEUE_NAME);
             assertThat(emailOfType(NotificationEmailType.WELCOME).templateData()).containsEntry("appUrl",
-                    "https://api.example");
+                    "https://app.example");
         }
 
         @Test

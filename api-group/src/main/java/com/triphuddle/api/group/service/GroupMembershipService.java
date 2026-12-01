@@ -19,6 +19,7 @@ import com.triphuddle.api.group.mapper.GroupMembershipMapper;
 import com.triphuddle.api.group.repository.GroupMembershipRepository;
 import com.triphuddle.api.group.repository.GroupRepository;
 import com.triphuddle.common.dto.Paginated;
+import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import com.triphuddle.common.filter.PaginationFilter;
 import com.triphuddle.common.service.BaseJpaService;
@@ -60,7 +61,8 @@ public class GroupMembershipService implements BaseJpaService<GroupMembership, C
         GroupRole role = createGroupMembershipRequest.getRole();
 
         if (groupMembershipRepository.existsByGroupIdAndUserIdAndDeletedAtIsNull(group.getId(), userId)) {
-            throw new IllegalStateException("GroupMembership with groupId=%s and userId=%s already exists"
+            throw new BusinessRuleException(GroupErrorCodes.ALREADY_A_MEMBER,
+                    "GroupMembership with groupId=%s and userId=%s already exists"
                     .formatted(group.getId(), userId));
         }
 
@@ -191,7 +193,7 @@ public class GroupMembershipService implements BaseJpaService<GroupMembership, C
                 .countByGroupIdAndRoleAndDeletedAtIsNullAndDisabledAtIsNull(groupId, GroupRole.ADMIN);
 
         if (activeAdmins <= 1) {
-            throw new IllegalStateException(
+            throw new BusinessRuleException(GroupErrorCodes.LAST_ADMIN,
                     "Group with id=%s must keep at least one Admin; promote another member first".formatted(groupId));
         }
     }
