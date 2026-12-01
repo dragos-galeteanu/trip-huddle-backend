@@ -517,6 +517,11 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 ## Phase 9: access and quota status (api-destination)
 
+> **Built.** Changes from what follows:
+> - `groups` are ordered by group ID; the self entry has no `groupId`.
+> - The month arithmetic moved from `ItineraryService` to `QuotaPeriod`, shared by the quota and the endpoint.
+> - The quota refusal's codes came with Phase 8.
+
 - **Endpoint:** `GET /api/v1/destinations/me/access`, for any signed-in user:
   `{self: {hasAccess, graceUntil, itineraryQuota: {limit, used, resetsAt}}, groups: [{groupId, hasAccess, graceUntil, itineraryQuota}]}`.
   - `groups` are the caller's groups from api-destination's own member copy, so it never says anything about a group they aren't in.

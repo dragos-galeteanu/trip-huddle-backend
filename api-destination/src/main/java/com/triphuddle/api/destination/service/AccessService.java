@@ -66,6 +66,25 @@ public class AccessService {
     }
 
     /**
+     * Get until when a subscriber keeps access only thanks to the grace after their period ended, e.g. while a
+     * renewal's payment is on its way.
+     *
+     * @param subscriberType USER or GROUP
+     * @param subscriberId the ID of the user or group
+     * @return the end of the grace, or null while a period is running or when there is no access at all
+     */
+    public Instant graceUntil(LicenseTarget subscriberType, UUID subscriberId) {
+        Instant now = clock.instant();
+        Duration grace = Duration.ofHours(properties.accessGraceHours());
+        Instant latestEnd = licenseAccessRepository.findCurrent(subscriberType, subscriberId, now.minus(grace)).stream()
+                .filter(access -> isOn(access, properties.accessEntitlement()))
+                .map(LicenseAccess::getCurrentPeriodEnd)
+                .max(Instant::compareTo)
+                .orElse(null);
+        return latestEnd == null || latestEnd.isAfter(now) ? null : latestEnd.plus(grace);
+    }
+
+    /**
      * Get the largest limit a subscriber's current subscriptions give a quota entitlement.
      *
      * @param subscriberType USER or GROUP

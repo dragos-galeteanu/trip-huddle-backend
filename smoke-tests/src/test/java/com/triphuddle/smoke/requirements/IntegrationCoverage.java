@@ -417,6 +417,11 @@ final class IntegrationCoverage {
     void dst16() {
     }
 
+    @Requirement({"FR-40", "DST-17"})
+    @CoveredBy({"api-destination:AccessIT", "api-destination:QuotaPeriodTest"})
+    void dst17() {
+    }
+
     @Requirement({"FR-39", "EXP-1"})
     @CoveredBy({"api-expense:SplitCalculatorTest", "api-expense:ExpenseIT"})
     void exp1() {

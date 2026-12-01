@@ -94,6 +94,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Planning trips**
 - As a traveller or group member, I create a trip plan with dates, destinations, must-sees, budget, pace and interests.
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
+- As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
 - As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 - As a traveller, I vote items and destinations up or down and see how everyone voted, and I comment on items; my votes and comments follow a place when its day is rewritten.
@@ -290,6 +291,7 @@ These describe what the current code does.
 **Trips and visas**
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
+- FR-40 Any signed-in user can see whether they and each of their groups have access, the grace included, and their AI itineraries' limit, use this month and reset time; never another group's.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
 - FR-32 Travellers see changes to their trip live (plans, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored.
 - FR-33 Travellers vote items and destinations of their trip up or down, one vote each. Votes are advisory, follow a place when its day is rewritten, and show who still has to vote.
@@ -533,7 +535,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 | 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
 | 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
 
-No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs.
+No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.
 
 **Push notifications.** Every push's `data` has a `type` and the IDs to open, all as strings:
 

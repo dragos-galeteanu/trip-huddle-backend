@@ -45,6 +45,15 @@ public interface GroupMemberRepository extends BaseJpaRepository<GroupMember, UU
     boolean existsByGroupIdAndUserIdAndRole(UUID groupId, UUID userId, String role);
 
     /**
+     * Find the groups a user is a member of, as this service last heard.
+     *
+     * @param userId the ID of the user
+     * @return the IDs of their groups, in no particular order
+     */
+    @Query("select distinct m.groupId from GroupMember m where m.userId = :userId")
+    List<UUID> findGroupIdsByUserId(@Param("userId") UUID userId);
+
+    /**
      * Get the users of a group's memberships.
      *
      * @param groupId the ID of the group

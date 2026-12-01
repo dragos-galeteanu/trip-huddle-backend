@@ -45,6 +45,23 @@ public class QuotaRepository {
     }
 
     /**
+     * Get how many units of a quota were taken in a month.
+     *
+     * @param ownerType USER or GROUP
+     * @param ownerId the ID of the user or group
+     * @param key the entitlement key
+     * @param period the month, as yyyy-MM
+     * @return the units taken; 0 if none
+     */
+    public int usedIn(LicenseTarget ownerType, UUID ownerId, String key, String period) {
+        List<Integer> used = jdbc.queryForList("""
+                select used from destination_ai_quota_usage
+                where owner_type = :ownerType and owner_id = :ownerId and entitlement_key = :key and period = :period
+                """, params(ownerType, ownerId, key, period), Integer.class);
+        return used.isEmpty() ? 0 : used.get(0);
+    }
+
+    /**
      * Give a unit back, e.g. when what it paid for failed.
      *
      * @param ownerType USER or GROUP

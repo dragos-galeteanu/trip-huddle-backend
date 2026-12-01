@@ -20,6 +20,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 **Planning**
 - As a traveller or group member, I make a trip plan with dates, destinations, must-sees, travellers, budget, pace and interests.
 - As a traveller, I get an AI itinerary for it, and I'm told by push, email and in the app when it's ready.
+- As a traveller or group member, I see whether I and each of my groups have access, and how many AI itineraries are left this month and when they reset, before I try.
 - As a traveller, I have one day rewritten, or reorder, add and remove items myself.
 - As a traveller, I see my fellow travellers' changes to the trip live.
 - As a traveller, I vote items and destinations up or down, see how the others voted, and see what I haven't voted on yet.
@@ -49,7 +50,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 
 ## Requirements
 
-- **DST-1** Every route needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
+- **DST-1** Every route but `/me/access` needs a token and a current license with the access entitlement, the user's own or, when acting for a group, the group's. Access lasts 48 hours past a period's end, for a renewal on its way. Staff always have access.
 - **DST-2** Places form a tree under each country. Slugs, Wikidata IDs and OSM IDs are unique. Merged places answer with their target, and hidden ones are for staff only.
 - **DST-3** Imports load regions, cities above a population threshold, and notable places with photos whose licences allow reuse. Wikimedia's limits are respected with pacing and retries.
 - **DST-4** Text search matches every name in any language, ignoring accents and forgiving typos. Points rank by distance; otherwise featured and populous places come first.
@@ -65,6 +66,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-14** Comments on items have 1 to 2,000 characters and replies go one level deep. Deleted comments keep their place in the thread without their text, and three open reports hide one until staff decide. A comment follows its place when a day is rewritten, waits on the day when its place leaves, and comes back when the place does. A deleted user's comments lose their text and author.
 - **DST-15** A group's admin can remind a member of the trip who hasn't entered their travel documents, once a day per member and trip, by email (verified users only) and push.
 - **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
+- **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 
 ---
 
@@ -74,11 +76,19 @@ The sections below describe how it works.
 
 ## Access
 
-Every route needs a token and a license:
+Every route needs a token and, except `GET /me/access`, a license:
 - **Staff:** Admin, Support and Inspector always read; Admin and Support manage places and categories.
 - **Everyone else:** needs a current subscription whose entitlements include `app.destination.access-entitlement` (`DESTINATIONS`). A value of `false`, `0`, `no` or `off` turns it off.
 - **Groups:** a group's license counts only for its members, and only when they pass `groupId`.
 - **Grace:** access lasts `access-grace-hours` (48) past a period's end, for a renewal on its way.
+- **Asking first:** `GET /api/v1/destinations/me/access` tells any signed-in user what they and their groups have, so the apps can show a meter or a "your group has a plan" prompt instead of meeting a bare 403:
+
+  ```json
+  {"self": {"hasAccess": true, "graceUntil": null, "itineraryQuota": {"limit": 10, "used": 7, "resetsAt": "2027-01-01T00:00:00Z"}},
+   "groups": [{"groupId": "…", "hasAccess": true, "graceUntil": null, "itineraryQuota": {"limit": null, "used": 3, "resetsAt": "2027-01-01T00:00:00Z"}}]}
+  ```
+
+  `groups` are the groups this service knows the caller is in. `graceUntil` is set only while access holds through the grace after a period ended. `limit` is the largest any current license gives: `null` for unlimited, `0` for none. `used` counts this UTC month's itineraries, those being written included; `resetsAt` is the first instant of next month, UTC.
 
 Copies kept from events: countries (api-platform), license subscriptions with entitlements (api-license), and group memberships (api-group, `.destination` queues). They only know what happened after this service started listening, so existing countries, subscriptions and memberships need a replay.
 
@@ -109,6 +119,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /places/{id}/questions/mine?cursor=&limit=`, `GET /questions/{id}` | the asker; staff read any |
 | `GET /api/v1/destinations/categories` | licensed users, staff |
 | `POST`, `PUT`, `DELETE /api/v1/destinations/categories` | Admin, Support |
+| `GET /api/v1/destinations/me/access` | any signed-in user, for themselves and their groups (see [Access](#access)) |
 | `POST /api/v1/destinations/trip-plans` | licensed users; with `groupId`, members of a licensed group |
 | `GET /trip-plans/mine`, `GET /trip-plans/groups/{groupId}` | the user; the group's licensed members, staff |
 | `GET`, `PUT /trip-plans/{id}` | its travellers; staff read |
@@ -424,9 +435,10 @@ An end that arrives before its activation is kept, so the activation can't reope
 
 ## Testing
 
-`mvn test` runs the unit tests, with no Docker: the Wikidata and Commons clients and the visa dataset download against mocked HTTP (parsing, pacing, retries, the licence filter), the visa dataset parser, entitlement and quota parsing, the destination policy, import naming and the architecture rules. `mvn verify` adds the integration tests, against the project's PostGIS and pgvector image (built once from `docker/postgres` as `triphuddle/postgres-test`; failsafe passes it to test-support), with Flyway building the schema and Hibernate validating it. Wikimedia and the visa dataset are mocks, the clock can be moved, RabbitMQ is replaced by a recorder, and the AI worker is answered by hand through `AiReplyListener`:
+`mvn test` runs the unit tests, with no Docker: the Wikidata and Commons clients and the visa dataset download against mocked HTTP (parsing, pacing, retries, the licence filter), the visa dataset parser, entitlement and quota parsing, quota months (`QuotaPeriodTest`), the destination policy, import naming and the architecture rules. `mvn verify` adds the integration tests, against the project's PostGIS and pgvector image (built once from `docker/postgres` as `triphuddle/postgres-test`; failsafe passes it to test-support), with Flyway building the schema and Hibernate validating it. Wikimedia and the visa dataset are mocks, the clock can be moved, RabbitMQ is replaced by a recorder, and the AI worker is answered by hand through `AiReplyListener`:
 
 - `PlacesIT`: access with the user's or the group's license and its 48 hours of grace (DST-1); the tree, unique slugs and IDs, moves, merges, hiding and deleting (DST-2); search by any name, accents and typos, distance, map areas, subtrees and ranking (DST-4).
+- `AccessIT`: the caller's own access and this month's itineraries, each of their groups' and never another's, unlimited and missing quotas, the grace and its end (DST-17).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
 - `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12).

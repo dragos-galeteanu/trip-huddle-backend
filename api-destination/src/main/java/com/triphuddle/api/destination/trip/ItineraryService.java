@@ -35,6 +35,7 @@ import com.triphuddle.api.destination.repository.PlaceSearchQuery;
 import com.triphuddle.api.destination.repository.PlaceSearchRepository;
 import com.triphuddle.api.destination.repository.QuotaRepository;
 import com.triphuddle.api.destination.service.AccessService;
+import com.triphuddle.api.destination.service.QuotaPeriod;
 import com.triphuddle.common.exception.BusinessRuleException;
 import com.triphuddle.common.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
@@ -46,7 +47,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -134,7 +134,7 @@ public class ItineraryService {
         requireUserShare(userId);
         String key = properties.itineraryQuotaEntitlement();
         int limit = accessService.quotaOf(plan.getOwnerType(), plan.getOwnerId(), key);
-        if (!quotaRepository.tryTake(plan.getOwnerType(), plan.getOwnerId(), key, period(clock.instant()), limit)) {
+        if (!quotaRepository.tryTake(plan.getOwnerType(), plan.getOwnerId(), key, QuotaPeriod.of(clock.instant()), limit)) {
             throw limit == 0
                     ? new BusinessRuleException(TripErrorCodes.NO_LICENSE,
                             "Your license doesn't include AI itineraries")
@@ -445,7 +445,7 @@ public class ItineraryService {
         itinerary.setError(error);
         TripPlan plan = itinerary.getPlan();
         quotaRepository.giveBack(plan.getOwnerType(), plan.getOwnerId(), properties.itineraryQuotaEntitlement(),
-                period(itinerary.getRequestedAt() == null ? clock.instant() : itinerary.getRequestedAt()));
+                QuotaPeriod.of(itinerary.getRequestedAt() == null ? clock.instant() : itinerary.getRequestedAt()));
         notifier.itineraryFinished(itinerary);
         log.warn("Itinerary failed [id={}, error={}]", itinerary.getId(), error);
     }
@@ -647,10 +647,6 @@ public class ItineraryService {
         } catch (IllegalArgumentException e) {
             return null;
         }
-    }
-
-    private static String period(Instant at) {
-        return YearMonth.from(at.atZone(ZoneOffset.UTC)).toString();
     }
 
     private static String blankToNull(String value) {
