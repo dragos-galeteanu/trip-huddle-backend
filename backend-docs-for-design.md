@@ -46,7 +46,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | **Accounts** | Sign-up with Firebase, email verification, profiles with uploaded pictures, preferences, and the nationalities and residence permits used for visa checks |
 | **Groups** | Create a group with a picture, invite people by email, manage members and admins |
-| **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Support tickets are handled by staff in their own chat |
+| **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Huddle AI answers in group chats and proposes changes to the trip. Support tickets are handled by staff in their own chat |
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
@@ -101,6 +101,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
 - As a traveller, I block someone, mute a chat, or report a message.
+- As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
 - As a customer, I open a support ticket and talk to an agent in its chat, then rate the help I got.
 - As a support agent, I claim tickets from a queue ordered by urgency, keep internal notes, and resolve tickets.
 
@@ -205,6 +206,28 @@ sequenceDiagram
     D-->>CH: every traveller's app shows the change
 ```
 
+### Asking Huddle AI in the group chat
+
+```mermaid
+sequenceDiagram
+    actor T as Traveller
+    participant CH as Chat
+    participant D as Destinations
+    participant AI as AI worker
+    T->>CH: "@Huddle AI make Saturday calmer"
+    CH-->>T: the message, and Huddle AI's placeholder, to the whole group
+    CH-->>D: the question, with the chat's recent messages
+    D->>D: member, license, budget; the group's trip as context
+    D-->>AI: group-assistant job
+    AI-->>D: a reply, and maybe a proposal
+    D->>D: keep only what the trip has, save the proposal
+    D-->>CH: the answer
+    CH-->>T: the placeholder filled in, live and by push
+    T->>D: apply the proposal
+    D->>D: unless the day changed since, replace it
+    D-->>CH: every traveller's app shows the new day
+```
+
 ### Checking visas for a group trip
 
 ```mermaid
@@ -268,6 +291,7 @@ These describe what the current code does.
 - FR-8 Users chat in private and group conversations in real time (STOMP), with up to 4,000 characters and 10 attachments per message, edits, deletes, reactions, typing and read receipts.
 - FR-9 Users can block, mute and report. Staff review reports and may remove messages.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
+- FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -305,7 +329,7 @@ These describe what the current code does.
 ### Non-functional
 
 - NFR-1 **Security.** Every request carries a Firebase token, checked at the gateway and again by the service. Every operation is decided by the resource's authorization policy. The Stripe webhook is verified by signature.
-- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Deleted users' personal rows are removed or emptied.
+- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied.
 - NFR-3 **Loose coupling.** Services talk only through RabbitMQ, never over HTTP. A stopped service delays work but doesn't fail other services' requests.
 - NFR-4 **Reliability.** Every consumer can take the same message twice. Failed messages are retried three times, then go to a dead-letter queue. Messages are published only after their transaction commits. Payments use idempotency keys.
 - NFR-5 **Scalability.** Services are stateless and run as several instances. Scheduled jobs share work with `SKIP LOCKED`. Real-time events reach every instance through the STOMP relay.
@@ -454,6 +478,8 @@ flowchart LR
     U -- "UserRegistered, Disabled, Deleted" --> CH[api-chat]
     G -- "Group*, GroupMembership*" --> CH
     CH -- "SendPushRequest" --> N
+    CH -- "AssistantRequested" --> D
+    D -- "AssistantReplied" --> CH
     CH -- "SupportTicket*" --> U
     G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> L[api-license]
     L -- "LicenseSubscription*" --> U
@@ -486,7 +512,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
-| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
 | `notification` | none | device tokens |
 
 Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.
@@ -497,7 +523,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 |---|---|
 | Service discovery | every service registers with Eureka; the gateway routes to `lb://<SERVICE-NAME>` |
 | Resilience | a circuit breaker and a 60s time limit per route at the gateway |
-| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 403, 404, 422, 500 |
+| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 402, 403, 404, 409, 422, 429, 500 |
 | API documentation | each API service serves OpenAPI at `/api-docs`; the gateway exposes it at `/<service>/v3/api-docs` |
 | Tracing | every service reports to Zipkin at `http://zipkin:9411` |
 | Pagination | `page` (from 1) and `pageSize` (up to 100) in, `Paginated<T>` out. Feeds and work queues use cursors instead: `cursor` and `limit` in, `CursorPaginated<T>` out |
@@ -1029,6 +1055,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I see a trip change live when a fellow traveller edits it or a day is rewritten.
 - As a traveller, I see which fellow travellers are viewing the trip with me.
 - As a traveller, my phone tells me of new comments on my group's trip, unless I muted the group's chat.
+- As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
 
 ## Main flows
 
@@ -1063,6 +1090,7 @@ sequenceDiagram
 - **CHT-9** A change to a trip reaches the user topics of its travellers only. The copy of trip plans keeps the latest change, and a deleted plan stays deleted.
 - **CHT-10** Presence on a trip reaches only the plan's other travellers (the active members of its group's chat), never across a block. It is not stored, at most one heartbeat per user and trip is passed on every 10 seconds, and it expires 45 seconds after the last.
 - **CHT-11** A new comment on a group's trip is pushed to its travellers in the group's chat, except the author, anyone who muted the chat or blocks the author, and inactive users. A user's own trip pushes nothing.
+- **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
 
 ---
 
@@ -1305,12 +1333,25 @@ sequenceDiagram
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
+Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
+
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
 - **Presence**: `SEND /app/presence` with `{"context": "trip-plan:<planId>", "isViewing": true}` on opening a trip and every 20 seconds while it is open, and `"isViewing": false` on leaving.
   - Only a group's plan has others to tell: the caller must be an active member of the group's chat, and the event goes to the other active members, except anyone the caller blocks or is blocked by. Anything else is dropped without an ERROR frame.
   - One heartbeat per user and trip is passed on every 10 seconds; leaving always goes through. The throttle is per instance, which only lets a little more noise through.
   - Clients stop showing a viewer at `expiresAt` (45 seconds on) unless a newer heartbeat comes. Nothing is stored, so a newcomer sees others within one heartbeat.
 - With `app.chat.broker.relay-enabled=false` an in-memory broker is used instead of RabbitMQ. Events then only reach clients connected to the same instance, so turn it off only for a single instance.
+
+## Huddle AI
+
+A participant asks Huddle AI by sending a message with `assistant: {planId, languageCode}`; the client adds it when the text mentions `@Huddle AI`, and the server doesn't read the text for it. `planId` is the plan to talk about, or null for the group's next trip; `languageCode` defaults to `en`.
+
+- **Who and when:** group chats only, a message with text, and not while Huddle AI is still answering in that chat (422). Each user may ask 20 times a UTC day (`app.chat.assistant.max-requests-per-user-per-day`, 429 beyond).
+- **The placeholder:** the user's message is sent as usual, then an `ASSISTANT` message with no sender, replying to it, with `assistant {requestId, status: PENDING, planId, requestedBy}`. Both reach the chat as `MESSAGE_CREATED`.
+- **The question:** `AssistantRequestedEvent` goes to api-destination with the prompt and the chat's latest 30 participants' messages before it (`context-messages`), oldest first, each cut to 1,000 characters, leaving out deleted ones and those of anyone the asker blocks or is blocked by.
+- **The answer:** `AssistantRepliedEvent` fills the placeholder with a conditional update on its request and `PENDING`, so a repeated or late answer changes nothing. `READY` sets the text and any `proposalId` and `proposalSummary` (the proposal itself is api-destination's), counts as the chat's latest message, and pushes to the participants who haven't muted the chat. `UNAVAILABLE` gives a `reason`: `NOT_A_MEMBER`, `NO_LICENSE` or `BUDGET`. `FAILED` has no text. Each sends `MESSAGE_UPDATED`.
+- **The timeout:** `AssistantTimeoutJob` (every `timeout-interval-ms`, 60 seconds) marks `FAILED`, reason `TIMEOUT`, the placeholders older than 5 minutes (`pending-timeout-minutes`), so the group can ask again.
+- **Its messages:** nobody edits them; group admins delete them, and they can be reacted to and reported like others.
 
 ## Attachments
 
@@ -1352,9 +1393,11 @@ For each new message, the service publishes a `SendPushRequest` to the notificat
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.chat.queue`; sends `ITINERARY_FINISHED` to the travellers' sockets |
 | consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
 | consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, and pushes new comments on a group's trip |
+| consumes | `AssistantRepliedEvent` | on `destination.assistant.replied.queue`; fills in Huddle AI's message |
+| publishes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, when someone asks Huddle AI |
 | publishes | `ChatMessageSentEvent`, `ChatMessageEditedEvent`, `ChatMessageDeletedEvent` | a message is sent, edited or deleted |
 | publishes | `ChatMessageReportedEvent` | a message is reported |
-| publishes | `SendPushRequest` | a new message, or a new comment on a group's trip, should reach phones |
+| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment on a group's trip, should reach phones |
 | publishes | `SupportTicketCreatedEvent` | a support ticket is opened |
 | publishes | `SupportTicketStatusChangedEvent` | a support ticket moves to another status |
 | publishes | `SupportTicketRepliedEvent` | staff reply to the customer after the customer last wrote |
@@ -1374,6 +1417,10 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 | `app.chat.support.max-ongoing-tickets-per-customer` | `3` | unresolved tickets a customer may have opened at once |
 | `app.chat.support.auto-close-after-days` | `7` (`CHAT_SUPPORT_AUTO_CLOSE_AFTER_DAYS`) | how long a ticket stays `RESOLVED` before it closes on its own |
 | `app.chat.support.auto-close-interval-ms` | `600000` | pause between runs of the auto-close job |
+| `app.chat.assistant.max-requests-per-user-per-day` | `20` (`CHAT_ASSISTANT_MAX_REQUESTS_PER_USER_PER_DAY`) | questions one user may ask Huddle AI in a UTC day |
+| `app.chat.assistant.context-messages` | `30` | the chat's latest messages Huddle AI is given |
+| `app.chat.assistant.pending-timeout-minutes` | `5` | how long an answer is waited for |
+| `app.chat.assistant.timeout-interval-ms` | `60000` | pause between checks for late answers |
 | `app.cors.allowed-origins` | `http://localhost:3000` | browser origins allowed to open the WebSocket |
 | `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST` | | broker connection, for AMQP and STOMP |
 
@@ -1385,7 +1432,8 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
-- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
+- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11).
+- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12). `PresenceServiceTest` moves a clock past the 10-second throttle.
 
 Each integration test empties the tables and the message collection afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.
 
@@ -1419,6 +1467,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 - As a traveller, I see my fellow travellers' changes to the trip live.
 - As a traveller, I vote items and destinations up or down, see how the others voted, and see what I haven't voted on yet.
 - As a traveller, I comment on an item and reply to comments, and my comments follow the place when the day is rewritten.
+- As a traveller, I ask Huddle AI in my group's chat to change a day, preview what it proposes, and apply or reject it for everyone.
 
 **Visas**
 - As a traveller, I see for each country on my trip what my best passport needs, with steps, costs and official links.
@@ -1458,6 +1507,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-13** A traveller has one vote, up or down, per item or destination of their trip; two first votes at once end as one. Votes change nothing in the trip. A vote follows its place when a day is rewritten, goes with a removed item, and goes with a deleted user.
 - **DST-14** Comments on items have 1 to 2,000 characters and replies go one level deep. Deleted comments keep their place in the thread without their text, and three open reports hide one until staff decide. A comment follows its place when a day is rewritten, waits on the day when its place leaves, and comes back when the place does. A deleted user's comments lose their text and author.
 - **DST-15** A group's admin can remind a member of the trip who hasn't entered their travel documents, once a day per member and trip, by email (verified users only) and push.
+- **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
 
 ---
 
@@ -1526,6 +1576,8 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `POST /itinerary-comments/{id}/report {reason}` | its plan's travellers other than the author; answers `201` |
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
+| `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
+| `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
 | `POST /trip-plans/{id}/visas/reminders {userId}` | an admin of the plan's group; answers `202`, or `429` within 24 hours of the last reminder |
 
 Search matches every name a place has, in any language, ignoring accents and forgiving typos (trigram plus full text). Words rank by match, a point ranks by distance, otherwise featured and most populous come first.
@@ -1648,7 +1700,9 @@ Each place has three sections, each generated in each language on its own and sh
 | `COMMENT_CREATED` | a comment or reply written | the author | the comment | `itemId`, `dayNumber`, `planTitle`, `preview` (the first 140 characters) |
 | `COMMENT_UPDATED`, `COMMENT_DELETED` | a comment edited or deleted | who did it | the comment | `itemId`, `dayNumber` |
 
-api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs). The proposal types in `TripActivityType` are reserved for Huddle AI.
+api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs). | `PROPOSAL_CREATED` | Huddle AI proposed a change | who asked | the proposal | `proposalType`, `dayNumber`, `conversationId` |
+| `PROPOSAL_APPLIED` | a traveller applied it | the traveller | the proposal | `dayNumber`, `version`, `proposalType` |
+| `PROPOSAL_REJECTED` | a traveller rejected it | the traveller | the proposal | `proposalType` |
 
 ## Votes and comments
 
@@ -1669,6 +1723,26 @@ api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs).
 - an item added to a day takes back the comments waiting there for its place.
 
 **Deleted users:** their votes are deleted, and their comments emptied and marked deleted, with no author.
+
+## Huddle AI
+
+Questions from group chats arrive as `AssistantRequestedEvent` (see api-chat). Each is taken once, by its `requestId`, and kept in `destination_assistant_requests` while the worker answers.
+
+**Checks, in order:** the asker is a member of the group (`NOT_A_MEMBER`), the group's license opens the service (`NO_LICENSE`), and the day's tokens are under the hard limit and the asker within their daily share of generations (`BUDGET`, counted as for content). A refusal answers `UNAVAILABLE` with that reason. The itinerary quota isn't used.
+
+**Context:** the plan asked about if it is the group's, otherwise the group's next trip not yet over; its latest `READY` itinerary with every item's ID and place; the same offered places as an itinerary job; the chat's recent messages, by a short handle rather than a name; and the question. Without a plan it only talks.
+
+**The job:** task `group-assistant` (`gpt-4.1` in the worker's config), with a strict schema: `{reply, proposal}`, the proposal being null or `{type, itineraryId, dayNumber, summary, items, removeItemIds, placeIds}` with items shaped as an itinerary's (`timeOfDay`, not clock times).
+
+**What is kept of a proposal:**
+- **Types:** `REPLACE_DAY` (every item of the new day), `ADD_ITEMS` (items to add at the day's end), `REMOVE_ITEMS` (items of that day to take off), `SUGGEST_PLACES` (places to consider).
+- **Holds only what the trip has:** a change must name the itinerary it was shown and one of its days; items keep a place only if it is known and listed, at most 12 items; removals only of that day's items; suggestions only of listed places. With nothing left, or an unknown type, the proposal is dropped and the reply stays.
+- **Kept with it:** its summary, the itinerary's `version` and a fingerprint of the day (a hash of its items and their order), and for `REPLACE_DAY` the straight-line kilometres between the day's places before and after, from their coordinates. It publishes `PROPOSAL_CREATED`.
+- **The reply:** `AssistantRepliedEvent` `READY` with the text (at most 1,200 characters; the summary when the text is empty) and the proposal's ID and summary. A failed or unreadable answer, or one with neither text nor proposal, is `FAILED`. A late or repeated answer only counts its tokens.
+
+**Deciding:** any traveller of the plan applies or rejects an open (`PROPOSED`) proposal, and votes on it (`targetType` `PROPOSAL`).
+- **Apply:** refused with `409` and the proposal marked `STALE` when the day's fingerprint changed (an edit, a rewrite, another proposal); `SUGGEST_PLACES` has nothing to apply (422). Otherwise the day changes in one step, votes and comments follow their places as for a rewrite, the `version` goes up once, and `PROPOSAL_APPLIED` is published.
+- **Expiry:** after 48 hours a proposal is `EXPIRED`, by the maintenance job or when someone tries to apply it (`409`).
 
 **Reminders:** a group's admin reminds a member of the plan's group who has no nationality on record. Not themselves, not someone outside the group, and not twice for the same trip within 24 hours (`429`). It publishes `TravelDocumentsReminderRequestedEvent` for api-user's email and a push from here, with `type` `TRAVEL_DOCUMENTS_REMINDER`.
 
@@ -1730,7 +1804,9 @@ api-chat also pushes `COMMENT_CREATED` to the group's travellers (see its docs).
 | consumes | `LicenseSubscriptionRenewedEvent`, `LicenseEntitlementsChangedEvent` | their own queues, which nobody else reads |
 | consumes | `GroupMembership*`, `GroupDisabledEvent`, `GroupDeletedEvent` | their `.destination` queues |
 | publishes | `AiTextRequestedEvent` | `ai.text.requested.queue`, once its transaction commits |
-| consumes | `AiTextCompletedEvent` | `ai.text.completed.destination.queue`; tasks `itinerary*` go to itineraries, `visa-guidance` to visas, `place-question` to questions, the rest to content |
+| consumes | `AiTextCompletedEvent` | `ai.text.completed.destination.queue`; tasks `itinerary*` go to itineraries, `visa-guidance` to visas, `group-assistant` to Huddle AI, `place-question` to questions, the rest to content |
+| consumes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, from api-chat |
+| publishes | `AssistantRepliedEvent` | `destination.assistant.replied.queue` (api-chat), once its transaction commits |
 | consumes | `UserTravelDocumentsUpdatedEvent` | `user.travel.documents.updated.queue` |
 | consumes | `UserDeletedEvent` | `user.deleted.destination.queue`, bound to the fanout exchange; forgets the user's documents, marks, reviews, questions and votes, and empties their comments |
 | publishes | `AiEmbeddingRequestedEvent` | `ai.embedding.requested.queue`, once its transaction commits |
@@ -1777,13 +1853,14 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12).
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `VotesCommentsAndRemindersIT`: votes cast, changed and taken back, their targets, racing first votes, following places and pending votes (DST-13); threads, paging, edits, deletes, reports and staff settling them, comments following, waiting for and coming back with their places, and deleted users (DST-14); reminders, their once-a-day limit and who may send or get them (DST-15).
+- `AssistantIT`: who may ask and the refusals, the context, failed and late answers, proposals kept or dropped, applying each type, voting, rejecting, stale days and expiry (DST-16).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 
 Each integration test empties the `destination_*` tables afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs and MapStruct's generated code.
 
 ## Schema
 
-Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`, and [V3](../src/main/resources/db/migration/V3__create_votes_comments_and_reminders.sql) the votes (with their partial unique index), the itinerary comments and their reports, and the visa reminders. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
+Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`, [V3](../src/main/resources/db/migration/V3__create_votes_comments_and_reminders.sql) the votes (with their partial unique index), the itinerary comments and their reports, and the visa reminders, and [V4](../src/main/resources/db/migration/V4__create_assistant_tables.sql) Huddle AI's requests and proposals. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
 
 ### Constraints added later
 
@@ -2912,7 +2989,7 @@ sequenceDiagram
   - **JSON:** when a job carries `jsonSchema` and `schemaName`, the answer is asked for as `json_schema` in strict mode. Strict mode needs every property listed in `required` and `additionalProperties: false`. The requester owns the schema.
   - **Web search:** with `isWebSearch`, the `web_search` tool is on. The pages the answer cites come back as `citations`, without repeats, in order of first use.
 - **Embeddings** go through `POST /embeddings`, as floats.
-- **Models:** the job's `model` if given, else the model configured for its `task`, else the default `integration.openai.model`. The default config sends `itinerary`, `visa-guidance` and `place-question` to a stronger model.
+- **Models:** the job's `model` if given, else the model configured for its `task`, else the default `integration.openai.model`. The default config sends `itinerary`, `visa-guidance`, `place-question` and `group-assistant` (Huddle AI) to a stronger model.
 - **Retries:**
   - **Up to `max-attempts` (3):** rate limits (429), timeouts and server errors are retried, with doubling pauses capped at `max-retry-ms`. A `Retry-After` from OpenAI is honoured, within that cap.
   - **Cut short:** an answer cut short at the token limit is retried with twice the room, up to four times the job's limit.
@@ -2929,7 +3006,7 @@ sequenceDiagram
 | Property | Env | Default | Meaning |
 |---|---|---|---|
 | `concurrency` | `OPENAI_WORKER_CONCURRENCY` | 4 | jobs run at once per instance, so calls in flight |
-| `task-models.<task>` | `OPENAI_MODEL_ITINERARY`, `OPENAI_MODEL_VISA`, `OPENAI_MODEL_QUESTION` | `gpt-4.1` for `itinerary`, `visa-guidance`, `place-question` | the model per task |
+| `task-models.<task>` | `OPENAI_MODEL_ITINERARY`, `OPENAI_MODEL_VISA`, `OPENAI_MODEL_QUESTION`, `OPENAI_MODEL_ASSISTANT` | `gpt-4.1` for `itinerary`, `visa-guidance`, `place-question`, `group-assistant` | the model per task |
 | `embedding-model` | `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | the embedding model |
 | `max-output-tokens` | | 4000 | default limit on an answer |
 | `max-attempts` | | 3 | calls per job |
@@ -3173,6 +3250,8 @@ Listeners that use `simpleRabbitListenerContainerFactory` get this retry policy.
 | `destination` | `ItineraryFinishedEvent`: an itinerary READY or FAILED, with its travellers and plan link, through a fanout exchange | `api-destination` | `api-chat` (sockets), `api-user` (email) |
 | `destination` | `TripPlanChangedEvent`, `TripPlanDeletedEvent`: a trip plan created, changed or deleted, with its owner and `changedAt`, each through its fanout exchange | `api-destination` | `api-chat` (copy of plans) |
 | `destination` | `TripActivityEvent`: a change to a trip (`TripActivityType`), with its travellers, actor and `params`, through a fanout exchange | `api-destination` | `api-chat` (sockets, comment pushes) |
+| `chat` | `AssistantRequestedEvent`: a question to Huddle AI from a group's chat, with the chat's recent messages | `api-chat` | `api-destination` |
+| `destination` | `AssistantRepliedEvent`: Huddle AI's answer, READY, FAILED or UNAVAILABLE, with any proposal's ID and summary | `api-destination` | `api-chat` |
 | `destination` | `TravelDocumentsReminderRequestedEvent`: a group admin's reminder to a traveller to enter their travel documents | `api-destination` | `api-user` (email) |
 | `notification` | `SendPushRequest` for finished itineraries, travel documents reminders and trip comments, `SendEmailRequest` `ITINERARY_READY` and `TRAVEL_DOCUMENTS_REMINDER` | `api-destination`, `api-user`, `api-chat` | `notification` |
 
@@ -3232,7 +3311,7 @@ The shared toolbox the API services are built from, so they all look and behave 
 
 - **CMN-1** Every record has an ID, `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`. Lookups leave out deleted, and where asked disabled, records.
 - **CMN-2** Tokens are Firebase JWTs. The `role` claim becomes `ROLE_<ROLE>`, and the caller's platform ID comes from the `userId` claim.
-- **CMN-3** Errors map to 400, 403, 404, 422 or 500, with one body shape.
+- **CMN-3** Errors map to 400, 402, 403, 404, 409, 422, 429 or 500, with one body shape.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
 - **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
@@ -3364,6 +3443,9 @@ sequenceDiagram
 | `AccessDeniedException` | 403 |
 | `IllegalStateException` (a business rule was broken) | 422 |
 | Bean validation failure | 400, with `validationErrors` |
+| `InsufficientTokensException` | 402 |
+| `ConflictException` (the request was based on something that has since changed) | 409 |
+| `TooManyRequestsException` | 429 |
 
 ---
 
@@ -4170,8 +4252,8 @@ The READMEs already number what the system must do, so the smoke suite can be ch
 | Source | IDs | Examples |
 |---|---|---|
 | Root README, "End-to-end flows" | 5 flows | Joining a group by invitation; Subscribing and paying; Planning a trip; Checking visas; Getting help from support |
-| Root README, "Software requirements" | FR-1 to FR-36, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
-| Each service's README | 95 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-5, DST-1 to DST-15, … |
+| Root README, "Software requirements" | FR-1 to FR-37, NFR-1 to NFR-11 | FR-6 one pending invitation per email and group; NFR-1 every request needs a token |
+| Each service's README | 97 IDs across 14 modules | PLT-1 to PLT-4, GRP-1 to GRP-6, DST-1 to DST-16, … |
 
 Each test says which IDs it proves. A traceability check reads every README, collects the IDs, and fails the build
 when one has no test or when a test names an ID no README has. So a new requirement written in a README shows up as

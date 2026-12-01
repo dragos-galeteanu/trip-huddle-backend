@@ -7,6 +7,7 @@ import com.triphuddle.amqp.ai.AiEmbeddingCompletedContract;
 import com.triphuddle.amqp.ai.AiTextCompletedContract;
 import com.triphuddle.amqp.ai.AiTextCompletedEvent;
 import com.triphuddle.api.destination.content.ContentReplyService;
+import com.triphuddle.api.destination.trip.AssistantService;
 import com.triphuddle.api.destination.trip.ItineraryService;
 import com.triphuddle.api.destination.visa.VisaGuidanceService;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Takes the openai worker's answers to api-destination's jobs: place content, itineraries, visa guidance, answers to
- * questions, and embeddings.
+ * questions, Huddle AI's answers, and embeddings.
  */
 @Slf4j
 @Component
@@ -28,6 +29,7 @@ public class AiReplyListener {
     private final VisaGuidanceService visaGuidanceService;
     private final QuestionService questionService;
     private final SemanticSearchService semanticSearchService;
+    private final AssistantService assistantService;
 
     /**
      * Apply a text answer.
@@ -44,6 +46,8 @@ public class AiReplyListener {
             itineraryService.onAnswer(reply);
         } else if ("visa-guidance".equals(reply.task())) {
             visaGuidanceService.onAnswer(reply);
+        } else if (AssistantService.TASK_NAME.equals(reply.task())) {
+            assistantService.onAnswer(reply);
         } else if ("place-question".equals(reply.task())) {
             questionService.onAnswer(reply);
         } else {

@@ -5,6 +5,7 @@ import com.triphuddle.api.destination.semantic.SemanticSearchService;
 import com.triphuddle.api.destination.service.ImportService;
 import com.triphuddle.api.destination.social.QuestionService;
 import com.triphuddle.api.destination.trip.ItineraryService;
+import com.triphuddle.api.destination.trip.ProposalService;
 import com.triphuddle.api.destination.visa.VisaGuidanceService;
 import com.triphuddle.api.destination.visa.VisaRuleImportService;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,7 @@ class DestinationJobsTest {
         given(semantic.releaseOverdue()).willThrow(new IllegalStateException("database down"));
 
         new ContentJobs(maintenance, mock(ItineraryService.class), mock(VisaGuidanceService.class),
-                mock(QuestionService.class), semantic).run();
+                mock(QuestionService.class), semantic, mock(ProposalService.class)).run();
 
         then(semantic).should().releaseOverdue();
     }
@@ -49,7 +50,7 @@ class DestinationJobsTest {
         SemanticSearchService semantic = mock(SemanticSearchService.class);
 
         new ContentJobs(maintenance, mock(ItineraryService.class), mock(VisaGuidanceService.class),
-                mock(QuestionService.class), semantic).run();
+                mock(QuestionService.class), semantic, mock(ProposalService.class)).run();
 
         then(maintenance).should().refreshDue();
         then(semantic).should().embedDue();

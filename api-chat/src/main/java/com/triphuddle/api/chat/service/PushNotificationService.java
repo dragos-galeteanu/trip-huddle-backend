@@ -145,4 +145,34 @@ public class PushNotificationService {
         log.info("Push requested for trip comment [commentId={}, recipients={}]", event.targetId(),
                 recipients.size());
     }
+
+    /**
+     * Push Huddle AI's answer to the group chat's active participants who haven't muted it.
+     *
+     * @param conversation the group's chat
+     * @param message the answer
+     * @param participants the active participants
+     */
+    public void notifyAssistantReply(Conversation conversation, ChatMessage message,
+                                     List<ConversationParticipant> participants) {
+        Instant now = Instant.now();
+        List<UUID> candidates = participants.stream().filter(participant -> !participant.isMutedAt(now))
+                .map(ConversationParticipant::getUserId).toList();
+        Set<UUID> inactive = candidates.isEmpty() ? Set.of() : chatUserService.findInactive(candidates);
+        List<UUID> recipients = candidates.stream().filter(userId -> !inactive.contains(userId)).toList();
+        if (recipients.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = Map.of(
+                "type", "ASSISTANT_REPLY",
+                "conversationId", conversation.getId().toString(),
+                "messageId", message.getId().toHexString()
+        );
+        messageProducer.publishAfterCommit(new SendPushRequest(recipients,
+                conversation.getName() == null ? "Huddle AI replied" : conversation.getName(),
+                "Huddle AI: " + ConversationService.preview(message), data), "",
+                NotificationPushContract.PUSH_QUEUE_NAME);
+        log.info("Push requested for Huddle AI reply [messageId={}, recipients={}]", message.getId(),
+                recipients.size());
+    }
 }

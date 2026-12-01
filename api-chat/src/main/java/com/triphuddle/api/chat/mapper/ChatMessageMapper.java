@@ -67,6 +67,7 @@ public class ChatMessageMapper {
                 message.getKind(),
                 isHidden ? null : message.getBody(),
                 message.getSystemEvent(),
+                message.getAssistant(),
                 message.getReplyToMessageId() == null ? null : message.getReplyToMessageId().toHexString(),
                 isHidden ? List.of() : toAttachmentResponses(message.getAttachments()),
                 isHidden ? List.of() : toReactionResponses(message.getReactions()),

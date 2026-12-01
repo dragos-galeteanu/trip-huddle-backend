@@ -59,6 +59,12 @@ app:
       # A RESOLVED ticket nobody reopens closes on its own after this many days.
       auto-close-after-days: ${CHAT_SUPPORT_AUTO_CLOSE_AFTER_DAYS:7}
       auto-close-interval-ms: 600000
+    # Huddle AI in group chats.
+    assistant:
+      max-requests-per-user-per-day: ${CHAT_ASSISTANT_MAX_REQUESTS_PER_USER_PER_DAY:20}
+      context-messages: 30
+      pending-timeout-minutes: 5
+      timeout-interval-ms: 60000
 
 server:
   port: 8084

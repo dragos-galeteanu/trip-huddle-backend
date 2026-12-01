@@ -70,7 +70,7 @@ class ChatHelpersTest {
 
         final SupportTicketService tickets = mock(SupportTicketService.class);
         final SupportTicketAutoCloseJob job = new SupportTicketAutoCloseJob(tickets,
-                new ChatProperties(null, null, new SupportProperties(3, 7, 1000)));
+                new ChatProperties(null, null, new SupportProperties(3, 7, 1000), null));
 
         @Test
         void it_keeps_closing_full_batches_until_one_comes_back_short() {
@@ -89,7 +89,7 @@ class ChatHelpersTest {
 
             SupportTicketService failing = mock(SupportTicketService.class);
             given(failing.autoCloseResolved(any(), anyInt())).willThrow(new IllegalStateException("db down"));
-            new SupportTicketAutoCloseJob(failing, new ChatProperties(null, null, new SupportProperties(3, 7, 1000)))
+            new SupportTicketAutoCloseJob(failing, new ChatProperties(null, null, new SupportProperties(3, 7, 1000), null))
                     .closeResolvedTickets();
             then(failing).should(times(1)).autoCloseResolved(any(), anyInt());
         }

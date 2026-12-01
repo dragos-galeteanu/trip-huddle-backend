@@ -21,6 +21,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a traveller, I see a trip change live when a fellow traveller edits it or a day is rewritten.
 - As a traveller, I see which fellow travellers are viewing the trip with me.
 - As a traveller, my phone tells me of new comments on my group's trip, unless I muted the group's chat.
+- As a traveller, I ask Huddle AI in my group's chat and the whole group sees its answer, and any change to the trip it proposes.
 
 ## Main flows
 
@@ -55,6 +56,7 @@ sequenceDiagram
 - **CHT-9** A change to a trip reaches the user topics of its travellers only. The copy of trip plans keeps the latest change, and a deleted plan stays deleted.
 - **CHT-10** Presence on a trip reaches only the plan's other travellers (the active members of its group's chat), never across a block. It is not stored, at most one heartbeat per user and trip is passed on every 10 seconds, and it expires 45 seconds after the last.
 - **CHT-11** A new comment on a group's trip is pushed to its travellers in the group's chat, except the author, anyone who muted the chat or blocks the author, and inactive users. A user's own trip pushes nothing.
+- **CHT-12** Huddle AI is asked in group chats only, one question at a time per chat, at most 20 times a day per user. Its placeholder answers at once; the answer fills it in once, and one not given in 5 minutes fails. It sees only the chat's latest 30 messages, none deleted or from someone the asker blocks or is blocked by. Nobody edits its messages; group admins delete them.
 
 ---
 
@@ -297,12 +299,25 @@ sequenceDiagram
 | `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
 | `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
+Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
+
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
 - **Presence**: `SEND /app/presence` with `{"context": "trip-plan:<planId>", "isViewing": true}` on opening a trip and every 20 seconds while it is open, and `"isViewing": false` on leaving.
   - Only a group's plan has others to tell: the caller must be an active member of the group's chat, and the event goes to the other active members, except anyone the caller blocks or is blocked by. Anything else is dropped without an ERROR frame.
   - One heartbeat per user and trip is passed on every 10 seconds; leaving always goes through. The throttle is per instance, which only lets a little more noise through.
   - Clients stop showing a viewer at `expiresAt` (45 seconds on) unless a newer heartbeat comes. Nothing is stored, so a newcomer sees others within one heartbeat.
 - With `app.chat.broker.relay-enabled=false` an in-memory broker is used instead of RabbitMQ. Events then only reach clients connected to the same instance, so turn it off only for a single instance.
+
+## Huddle AI
+
+A participant asks Huddle AI by sending a message with `assistant: {planId, languageCode}`; the client adds it when the text mentions `@Huddle AI`, and the server doesn't read the text for it. `planId` is the plan to talk about, or null for the group's next trip; `languageCode` defaults to `en`.
+
+- **Who and when:** group chats only, a message with text, and not while Huddle AI is still answering in that chat (422). Each user may ask 20 times a UTC day (`app.chat.assistant.max-requests-per-user-per-day`, 429 beyond).
+- **The placeholder:** the user's message is sent as usual, then an `ASSISTANT` message with no sender, replying to it, with `assistant {requestId, status: PENDING, planId, requestedBy}`. Both reach the chat as `MESSAGE_CREATED`.
+- **The question:** `AssistantRequestedEvent` goes to api-destination with the prompt and the chat's latest 30 participants' messages before it (`context-messages`), oldest first, each cut to 1,000 characters, leaving out deleted ones and those of anyone the asker blocks or is blocked by.
+- **The answer:** `AssistantRepliedEvent` fills the placeholder with a conditional update on its request and `PENDING`, so a repeated or late answer changes nothing. `READY` sets the text and any `proposalId` and `proposalSummary` (the proposal itself is api-destination's), counts as the chat's latest message, and pushes to the participants who haven't muted the chat. `UNAVAILABLE` gives a `reason`: `NOT_A_MEMBER`, `NO_LICENSE` or `BUDGET`. `FAILED` has no text. Each sends `MESSAGE_UPDATED`.
+- **The timeout:** `AssistantTimeoutJob` (every `timeout-interval-ms`, 60 seconds) marks `FAILED`, reason `TIMEOUT`, the placeholders older than 5 minutes (`pending-timeout-minutes`), so the group can ask again.
+- **Its messages:** nobody edits them; group admins delete them, and they can be reacted to and reported like others.
 
 ## Attachments
 
@@ -344,9 +359,11 @@ For each new message, the service publishes a `SendPushRequest` to the notificat
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.chat.queue`; sends `ITINERARY_FINISHED` to the travellers' sockets |
 | consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
 | consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets, and pushes new comments on a group's trip |
+| consumes | `AssistantRepliedEvent` | on `destination.assistant.replied.queue`; fills in Huddle AI's message |
+| publishes | `AssistantRequestedEvent` | `chat.assistant.requested.queue`, when someone asks Huddle AI |
 | publishes | `ChatMessageSentEvent`, `ChatMessageEditedEvent`, `ChatMessageDeletedEvent` | a message is sent, edited or deleted |
 | publishes | `ChatMessageReportedEvent` | a message is reported |
-| publishes | `SendPushRequest` | a new message, or a new comment on a group's trip, should reach phones |
+| publishes | `SendPushRequest` | a new message, Huddle AI's answer, or a new comment on a group's trip, should reach phones |
 | publishes | `SupportTicketCreatedEvent` | a support ticket is opened |
 | publishes | `SupportTicketStatusChangedEvent` | a support ticket moves to another status |
 | publishes | `SupportTicketRepliedEvent` | staff reply to the customer after the customer last wrote |
@@ -366,6 +383,10 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 | `app.chat.support.max-ongoing-tickets-per-customer` | `3` | unresolved tickets a customer may have opened at once |
 | `app.chat.support.auto-close-after-days` | `7` (`CHAT_SUPPORT_AUTO_CLOSE_AFTER_DAYS`) | how long a ticket stays `RESOLVED` before it closes on its own |
 | `app.chat.support.auto-close-interval-ms` | `600000` | pause between runs of the auto-close job |
+| `app.chat.assistant.max-requests-per-user-per-day` | `20` (`CHAT_ASSISTANT_MAX_REQUESTS_PER_USER_PER_DAY`) | questions one user may ask Huddle AI in a UTC day |
+| `app.chat.assistant.context-messages` | `30` | the chat's latest messages Huddle AI is given |
+| `app.chat.assistant.pending-timeout-minutes` | `5` | how long an answer is waited for |
+| `app.chat.assistant.timeout-interval-ms` | `60000` | pause between checks for late answers |
 | `app.cors.allowed-origins` | `http://localhost:3000` | browser origins allowed to open the WebSocket |
 | `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST` | | broker connection, for AMQP and STOMP |
 
@@ -377,6 +398,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
-- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11). `PresenceServiceTest` moves a clock past the 10-second throttle.
+- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10); trip comment pushes and who they skip (CHT-11).
+- `AssistantIT`: the placeholder and the question's context, group chats only, one question at a time and the daily limit, answers filled in once with their push, refusals, the timeout and late answers, and who may edit or delete Huddle AI's messages (CHT-12). `PresenceServiceTest` moves a clock past the 10-second throttle.
 
 Each integration test empties the tables and the message collection afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.

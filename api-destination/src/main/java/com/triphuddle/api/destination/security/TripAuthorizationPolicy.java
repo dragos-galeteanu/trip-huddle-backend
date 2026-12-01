@@ -5,6 +5,7 @@ import com.triphuddle.api.destination.dto.TripPlanRequest;
 import com.triphuddle.api.destination.entity.Itinerary;
 import com.triphuddle.api.destination.entity.ItineraryComment;
 import com.triphuddle.api.destination.entity.TripPlan;
+import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.GroupMemberRepository;
 import com.triphuddle.api.destination.repository.ItineraryCommentRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
@@ -36,6 +37,7 @@ public class TripAuthorizationPolicy implements BaseAuthorizationPolicy<TripPlan
     private final GroupMemberRepository groupMemberRepository;
     private final AccessService accessService;
     private final ItineraryCommentRepository commentRepository;
+    private final AssistantProposalRepository proposalRepository;
 
     @Override
     public boolean canCreate(Authentication authentication, TripPlanRequest request) {
@@ -192,6 +194,29 @@ public class TripAuthorizationPolicy implements BaseAuthorizationPolicy<TripPlan
         }
         TripPlan plan = planRepository.findByIdAndDeletedAtIsNull(planId).orElseThrow();
         return isGroupAdmin(plan, SecurityUtils.extractUserId(authentication));
+    }
+
+    /**
+     * Check if the user may preview a Huddle AI proposal: a traveller of its plan, or staff.
+     *
+     * @param authentication the authentication object
+     * @param proposalId the ID of the proposal
+     * @return true for them
+     */
+    public boolean canReadProposal(Authentication authentication, UUID proposalId) {
+        return isAdminOrSupportOrInspector(authentication) || canUseProposal(authentication, proposalId);
+    }
+
+    /**
+     * Check if the user may apply or reject a Huddle AI proposal: a traveller of its plan.
+     *
+     * @param authentication the authentication object
+     * @param proposalId the ID of the proposal
+     * @return true for a traveller
+     */
+    public boolean canUseProposal(Authentication authentication, UUID proposalId) {
+        return proposalId != null && proposalRepository.findByIdAndDeletedAtIsNull(proposalId)
+                .map(proposal -> canUse(authentication, proposal.getPlanId())).orElse(false);
     }
 
     private Optional<ItineraryComment> liveComment(UUID commentId) {

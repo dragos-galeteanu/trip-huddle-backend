@@ -1,5 +1,6 @@
 package com.triphuddle.api.chat.dto;
 
+import com.triphuddle.api.chat.entity.AssistantInfo;
 import com.triphuddle.api.chat.entity.MessageKind;
 import com.triphuddle.api.chat.entity.SystemMessageEvent;
 
@@ -17,6 +18,7 @@ import java.util.UUID;
  * @param kind USER, SYSTEM or INTERNAL_NOTE
  * @param body the text of the message, or null if it has none or was deleted
  * @param systemEvent what a SYSTEM message records, or null for other kinds
+ * @param assistant Huddle AI's request and answer, on ASSISTANT messages only
  * @param replyToMessageId the ID of the message it replies to, or null
  * @param attachments the files attached to it
  * @param reactions the reactions to it, grouped by emoji
@@ -34,6 +36,7 @@ public record MessageResponse(
         MessageKind kind,
         String body,
         SystemMessageEvent systemEvent,
+        AssistantInfo assistant,
         String replyToMessageId,
         List<AttachmentResponse> attachments,
         List<ReactionResponse> reactions,

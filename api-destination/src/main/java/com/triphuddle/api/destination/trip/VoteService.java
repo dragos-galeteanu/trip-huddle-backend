@@ -5,12 +5,15 @@ import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.api.destination.dto.PendingVotesResponse;
 import com.triphuddle.api.destination.dto.VoteSummaryResponse;
 import com.triphuddle.api.destination.dto.VotesResponse;
+import com.triphuddle.api.destination.entity.AssistantProposal;
 import com.triphuddle.api.destination.entity.Itinerary;
 import com.triphuddle.api.destination.entity.ItineraryItem;
 import com.triphuddle.api.destination.entity.ItineraryStatus;
+import com.triphuddle.api.destination.entity.ProposalStatus;
 import com.triphuddle.api.destination.entity.TripPlan;
 import com.triphuddle.api.destination.entity.Vote;
 import com.triphuddle.api.destination.entity.VoteTargetType;
+import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
 import com.triphuddle.api.destination.repository.TripPlanRepository;
 import com.triphuddle.api.destination.repository.VoteRepository;
@@ -49,6 +52,7 @@ public class VoteService {
     private static final int MAX_PENDING_PLANS = 20;
 
     private final VoteRepository voteRepository;
+    private final AssistantProposalRepository proposalRepository;
     private final ItineraryRepository itineraryRepository;
     private final TripPlanRepository planRepository;
     private final TripPlanService planService;
@@ -138,15 +142,28 @@ public class VoteService {
      */
     @Transactional(readOnly = true)
     public Map<UUID, VotesResponse> forItems(Collection<UUID> itemIds, UUID viewerId) {
-        if (itemIds.isEmpty()) {
+        return forTargets(VoteTargetType.ITINERARY_ITEM, itemIds, viewerId);
+    }
+
+    /**
+     * Get the votes on targets of one kind, for embedding.
+     *
+     * @param targetType what kind of targets
+     * @param targetIds the targets
+     * @param viewerId the caller, for their own vote, or null
+     * @return the votes by target; targets without votes are left out
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, VotesResponse> forTargets(VoteTargetType targetType, Collection<UUID> targetIds, UUID viewerId) {
+        if (targetIds.isEmpty()) {
             return Map.of();
         }
-        Map<UUID, List<Vote>> byItem = new LinkedHashMap<>();
-        for (Vote vote : voteRepository.findLive(VoteTargetType.ITINERARY_ITEM, itemIds)) {
-            byItem.computeIfAbsent(vote.getTargetId(), key -> new ArrayList<>()).add(vote);
+        Map<UUID, List<Vote>> byTarget = new LinkedHashMap<>();
+        for (Vote vote : voteRepository.findLive(targetType, targetIds)) {
+            byTarget.computeIfAbsent(vote.getTargetId(), key -> new ArrayList<>()).add(vote);
         }
         Map<UUID, VotesResponse> votes = new LinkedHashMap<>();
-        byItem.forEach((itemId, itemVotes) -> votes.put(itemId, votesOf(itemVotes, viewerId)));
+        byTarget.forEach((targetId, targetVotes) -> votes.put(targetId, votesOf(targetVotes, viewerId)));
         return votes;
     }
 
@@ -227,7 +244,11 @@ public class VoteService {
                 }
                 yield null;
             }
-            case PROPOSAL -> throw new IllegalStateException("Proposals can't be voted on yet");
+            case PROPOSAL -> proposalRepository.findByIdAndDeletedAtIsNull(targetId)
+                    .filter(proposal -> proposal.getPlanId().equals(plan.getId()))
+                    .filter(proposal -> proposal.getStatus() == ProposalStatus.PROPOSED)
+                    .map(AssistantProposal::getItineraryId)
+                    .orElseThrow(() -> new IllegalStateException("The proposal is not open in this trip"));
         };
     }
 

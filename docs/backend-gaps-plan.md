@@ -25,7 +25,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 - api-platform publishes `Currency*` events.
 - `common` has `BaseStorageConfig`, which chat and destination use for buckets.
 - api-chat's `ItineraryEventListener` is the model for every "event → user topic" listener.
-- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 4 took FR-29 to FR-36, USR-9 to USR-11, DST-11 to DST-15, CHT-9 to CHT-11, GRP-6 and CMN-6, so later phases continue from FR-37 and DST-16.
+- The last requirement IDs were FR-28, DST-10, CHT-8 and USR-8. Phases 1 to 5 took FR-29 to FR-37, USR-9 to USR-11, DST-11 to DST-16, CHT-9 to CHT-12, GRP-6 and CMN-6, so later phases continue from FR-38, CHT-13 and EXP-1.
 
 ## Phase 0: product decisions (decided)
 
@@ -255,6 +255,15 @@ Votes and comments are two pull requests on the same base: they share the "follo
 ## Phase 5: Huddle AI in group chat
 
 **Depends on:** Phase 2 (activity events, chat's plan copy) and Phase 3 (proposal votes, succession).
+
+> **Built.** Changes from what follows:
+> - api-destination keeps requests in `destination_assistant_requests` while the worker answers (migration V4, with the proposals), and uses the request's ID as the AI job's.
+> - Walking distances are straight-line kilometres from the places' coordinates, worked out in Java, not with PostGIS.
+> - Applying checks only the day's fingerprint, not `base_version`, since another day's changes don't matter. An expired proposal answers `409` like a stale one.
+> - Past the daily limit is `429`, not `422`. Two questions at the very same moment in one chat can both pass the "one at a time" check.
+> - Huddle AI's messages are deleted by group admins, and by staff only through message reports, as other messages are.
+> - Errors gained `409` (`ConflictException` in `common`).
+> - No smoke flow yet: the smoke tests need the Firebase secrets to run at all. The root README has the flow, reported as not walked.
 
 ### amqp
 

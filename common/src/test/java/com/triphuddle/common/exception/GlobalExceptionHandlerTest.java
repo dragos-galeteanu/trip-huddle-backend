@@ -48,6 +48,7 @@ class GlobalExceptionHandlerTest {
             "invalid-filter,        400, bad filter",
             "insufficient-tokens,   402, no tokens left",
             "too-many-requests,     429, slow down",
+            "conflict,              409, changed since",
             "business-rule,         422, already exists",
             "data-integrity,        422, The request conflicts with data that already exists",
             "no-resource,           404, ''",
@@ -117,6 +118,7 @@ class GlobalExceptionHandlerTest {
                 case "invalid-filter" -> new InvalidFilterException("bad filter");
                 case "insufficient-tokens" -> new InsufficientTokensException("no tokens left");
                 case "too-many-requests" -> new TooManyRequestsException("slow down");
+                case "conflict" -> new ConflictException("changed since");
                 case "business-rule" -> new IllegalStateException("already exists");
                 case "data-integrity" -> new DataIntegrityViolationException("duplicate key uk_country_alpha2");
                 case "no-resource" -> new NoResourceFoundException(HttpMethod.GET, "favicon.ico");

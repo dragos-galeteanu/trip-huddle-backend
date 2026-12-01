@@ -22,6 +22,8 @@ import com.triphuddle.api.destination.entity.ItineraryDay;
 import com.triphuddle.api.destination.entity.ItineraryItem;
 import com.triphuddle.api.destination.entity.ItineraryStatus;
 import com.triphuddle.api.destination.entity.Place;
+import com.triphuddle.api.destination.entity.ProposalPayload;
+import com.triphuddle.api.destination.entity.ProposalType;
 import com.triphuddle.api.destination.entity.TimeOfDay;
 import com.triphuddle.api.destination.entity.TripPlan;
 import com.triphuddle.api.destination.mapper.PlaceMapper;
@@ -51,6 +53,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -420,8 +423,11 @@ public class ItineraryService {
     }
 
     private Set<UUID> knownPlaceIds(List<ItineraryAnswer.Item> items) {
-        Set<UUID> ids = items.stream().map(item -> uuidOf(item.placeId())).filter(id -> id != null)
-                .collect(Collectors.toSet());
+        return listedOf(items.stream().map(item -> uuidOf(item.placeId())).filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+    }
+
+    private Set<UUID> listedOf(Set<UUID> ids) {
         if (ids.isEmpty()) {
             return Set.of();
         }
@@ -440,7 +446,7 @@ public class ItineraryService {
     }
 
     // The destinations and, within each, its best known places to visit, for the AI to pick from and link to.
-    private Collection<Place> candidatesFor(List<Place> destinations, TripPlan plan) {
+    Collection<Place> candidatesFor(List<Place> destinations, TripPlan plan) {
         Map<UUID, Place> candidates = new LinkedHashMap<>();
         destinations.forEach(place -> candidates.put(place.getId(), place));
         Set<UUID> ids = new HashSet<>();
@@ -456,7 +462,7 @@ public class ItineraryService {
         return candidates.values();
     }
 
-    private List<Place> destinationsOf(TripPlan plan) {
+    List<Place> destinationsOf(TripPlan plan) {
         Map<UUID, Place> byId = placeRepository.findAllById(plan.getPlaceIds()).stream()
                 .collect(Collectors.toMap(Place::getId, Function.identity()));
         return plan.getPlaceIds().stream().filter(byId::containsKey).map(byId::get).toList();
@@ -509,6 +515,75 @@ public class ItineraryService {
             log.warn("AI answer not readable as {}", type.getSimpleName(), e);
             return null;
         }
+    }
+
+    /**
+     * Apply a Huddle AI proposal to a day in one change: replace its items, add to them, or remove some. Votes and
+     * comments follow their places as for a day rewrite.
+     *
+     * @param itineraryId the itinerary
+     * @param dayNumber the day
+     * @param type REPLACE_DAY, ADD_ITEMS or REMOVE_ITEMS
+     * @param payload what to put on the day or take off it
+     * @param userId the traveller applying it
+     * @param proposalId the proposal, for the event
+     * @return the itinerary
+     */
+    ItineraryResponse applyProposal(UUID itineraryId, int dayNumber, ProposalType type, ProposalPayload payload,
+                                    UUID userId, UUID proposalId) {
+        Itinerary itinerary = lockReady(itineraryId);
+        ItineraryDay day = dayOf(itinerary, dayNumber);
+        if (day.getPendingJobId() != null) {
+            throw new IllegalStateException("Day %d is being rewritten; try again once it is".formatted(dayNumber));
+        }
+        Set<UUID> removing = type == ProposalType.REPLACE_DAY
+                ? day.getItems().stream().map(ItineraryItem::getId).collect(Collectors.toSet())
+                : type == ProposalType.REMOVE_ITEMS ? Set.copyOf(payload.removeItemIds()) : Set.of();
+        List<ItineraryItemSuccession.Removed> removed = day.getItems().stream()
+                .filter(item -> removing.contains(item.getId())).map(ItineraryItemSuccession.Removed::of).toList();
+        day.getItems().removeIf(item -> removing.contains(item.getId()));
+        List<ItineraryItem> added = new ArrayList<>();
+        if (type == ProposalType.REPLACE_DAY || type == ProposalType.ADD_ITEMS) {
+            Set<UUID> listed = listedPlaceIds(payload.items().stream().map(ProposalPayload.Item::placeId).toList());
+            for (ProposalPayload.Item proposed : payload.items()) {
+                ItineraryItem item = new ItineraryItem();
+                item.setDay(day);
+                item.setTimeOfDay(proposed.timeOfDay());
+                item.setTitle(truncate(proposed.title(), 200));
+                item.setDescription(blankToNull(proposed.description()));
+                // A place hidden since the proposal was made is left out, as for any item.
+                item.setPlaceId(proposed.placeId() != null && listed.contains(proposed.placeId())
+                        ? proposed.placeId() : null);
+                item.setDurationMinutes(proposed.durationMinutes());
+                item.setTips(blankToNull(proposed.tips()));
+                day.getItems().add(item);
+                added.add(item);
+            }
+        }
+        for (int position = 0; position < day.getItems().size(); position++) {
+            day.getItems().get(position).setPosition(position);
+        }
+        // Flushed first, so the new items have their IDs for votes and comments to move to.
+        itineraryRepository.flush();
+        succession.apply(itinerary, dayNumber, removed, added);
+        itinerary.setVersion(itinerary.getVersion() + 1);
+        itineraryRepository.saveAndFlush(itinerary);
+        notifier.activity(itinerary, userId, TripActivityType.PROPOSAL_APPLIED, proposalId, Map.of(
+                "dayNumber", String.valueOf(dayNumber), "version", String.valueOf(itinerary.getVersion()),
+                "proposalType", type.name()));
+        log.info("Proposal applied [proposalId={}, itineraryId={}, day={}, type={}]", proposalId, itineraryId,
+                dayNumber, type);
+        return toResponse(itinerary, userId);
+    }
+
+    /**
+     * Find which of the places are known and listed, so travellers can be sent there.
+     *
+     * @param placeIds the places; nulls are skipped
+     * @return the known, listed ones
+     */
+    Set<UUID> listedPlaceIds(Collection<UUID> placeIds) {
+        return listedOf(placeIds.stream().filter(Objects::nonNull).collect(Collectors.toSet()));
     }
 
     // Every change to a written itinerary counts, so clients can tell a newer copy from an older one, and the

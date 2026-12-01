@@ -20,6 +20,8 @@ public class ChatQueues {
             SupportTicketStatusChangedContract.SUPPORT_TICKET_STATUS_CHANGED_QUEUE_NAME,
             SupportTicketStatusChangedContract.SUPPORT_TICKET_STATUS_CHANGED_DLQ_NAME,
             SupportTicketRepliedContract.SUPPORT_TICKET_REPLIED_QUEUE_NAME,
-            SupportTicketRepliedContract.SUPPORT_TICKET_REPLIED_DLQ_NAME
+            SupportTicketRepliedContract.SUPPORT_TICKET_REPLIED_DLQ_NAME,
+            AssistantRequestedContract.ASSISTANT_REQUESTED_QUEUE_NAME,
+            AssistantRequestedContract.ASSISTANT_REQUESTED_DLQ_NAME
     );
 }

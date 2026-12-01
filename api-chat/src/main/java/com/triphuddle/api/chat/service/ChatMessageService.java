@@ -69,6 +69,7 @@ public class ChatMessageService {
     private final ChatMessageMapper chatMessageMapper;
     private final RabbitMQMessageProducer messageProducer;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final AssistantService assistantService;
 
     /**
      * Get a page of a conversation's history; an ex-member only sees what was sent before they left.
@@ -164,6 +165,7 @@ public class ChatMessageService {
         if (isInternalNote && sender.getRole() != ParticipantRole.STAFF) {
             throw new IllegalStateException("Only the staff of a support chat can write internal notes");
         }
+        boolean isAskingAssistant = request.getAssistant() != null && !isInternalNote;
 
         var existing = chatMessageRepository.findBySenderIdAndClientMessageId(senderId, request.getClientMessageId());
         if (existing.isPresent()) {
@@ -178,6 +180,12 @@ public class ChatMessageService {
                         .toList();
         if (body == null && attachments.isEmpty()) {
             throw new IllegalStateException("A message needs a body or at least one attachment");
+        }
+        if (isAskingAssistant) {
+            if (body == null) {
+                throw new IllegalStateException("Ask Huddle AI something in the message");
+            }
+            assistantService.requireAllowed(conversation, senderId);
         }
 
         ChatMessage message = new ChatMessage();
@@ -221,6 +229,9 @@ public class ChatMessageService {
                 "",
                 ChatMessageSentContract.CHAT_MESSAGE_SENT_QUEUE_NAME
         );
+        if (isAskingAssistant) {
+            assistantService.ask(conversation, saved, request.getAssistant(), audience);
+        }
         // Last, so that whatever a listener changes in reply reaches clients after the message itself.
         applicationEventPublisher.publishEvent(new ChatMessageSentInternally(saved, conversationType, senderRole));
         return response;
@@ -272,6 +283,9 @@ public class ChatMessageService {
         }
         if (message.getKind() == MessageKind.SYSTEM) {
             throw new IllegalStateException("A system message cannot be edited");
+        }
+        if (message.getKind() == MessageKind.ASSISTANT) {
+            throw new IllegalStateException("Huddle AI's messages cannot be edited");
         }
         if (!message.getSenderId().equals(userId)) {
             throw new AccessDeniedException("Only the sender can edit a message");

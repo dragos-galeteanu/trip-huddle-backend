@@ -43,7 +43,7 @@ class AttachmentServiceTest {
         ObjectProvider<Storage> provider = mock(ObjectProvider.class);
         given(provider.getIfAvailable()).willReturn(storage);
         return new AttachmentService(provider, new ChatProperties(null,
-                new StorageBucketProperties("project", bucket, MAX, 15, 60), null));
+                new StorageBucketProperties("project", bucket, MAX, 15, 60), null, null));
     }
 
     final AttachmentService service = service(storage, "bucket");

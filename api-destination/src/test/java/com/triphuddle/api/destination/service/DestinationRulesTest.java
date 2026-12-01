@@ -5,6 +5,7 @@ import com.triphuddle.api.destination.config.DestinationProperties;
 import com.triphuddle.api.destination.entity.LicenseAccess;
 import com.triphuddle.api.destination.entity.VisaRequirement;
 import com.triphuddle.api.destination.opendata.WikidataLabel;
+import com.triphuddle.api.destination.repository.AssistantProposalRepository;
 import com.triphuddle.api.destination.repository.GroupMemberRepository;
 import com.triphuddle.api.destination.repository.ItineraryCommentRepository;
 import com.triphuddle.api.destination.repository.ItineraryRepository;
@@ -104,7 +105,7 @@ class DestinationRulesTest {
         void a_plan_is_listed_by_staff_used_only_by_its_travellers_and_never_updated_or_disabled_as_a_whole() {
             TripAuthorizationPolicy policy = new TripAuthorizationPolicy(mock(TripPlanRepository.class),
                     mock(ItineraryRepository.class), mock(GroupMemberRepository.class), access,
-                    mock(ItineraryCommentRepository.class));
+                    mock(ItineraryCommentRepository.class), mock(AssistantProposalRepository.class));
 
             assertThat(policy.canGetAll(Caller.INSPECTOR.authentication())).isTrue();
             assertThat(policy.canGetAll(Caller.CUSTOMER.authentication(user))).isFalse();
@@ -120,6 +121,8 @@ class DestinationRulesTest {
             assertThat(policy.canDeleteComment(Caller.SUPPORT.authentication(), UUID.randomUUID())).isTrue();
             assertThat(policy.canRemindAboutVisas(Caller.CUSTOMER.authentication(user), UUID.randomUUID())).isFalse();
             assertThat(policy.canGetPendingVotes(Caller.ANONYMOUS.authentication(), null)).isFalse();
+            assertThat(policy.canUseProposal(Caller.CUSTOMER.authentication(user), null)).isFalse();
+            assertThat(policy.canReadProposal(Caller.INSPECTOR.authentication(), UUID.randomUUID())).isTrue();
         }
     }
 

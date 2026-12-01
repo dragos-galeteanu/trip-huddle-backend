@@ -308,6 +308,11 @@ final class IntegrationCoverage {
     void cht11() {
     }
 
+    @Requirement("CHT-12")
+    @CoveredBy({"api-chat:AssistantIT"})
+    void cht12() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {
@@ -383,6 +388,11 @@ final class IntegrationCoverage {
     @CoveredBy({"api-destination:VotesCommentsAndRemindersIT", "api-user:EmailingListenersTest",
             "notification:EmailServiceTest"})
     void dst15() {
+    }
+
+    @Requirement({"FR-37", "DST-16"})
+    @CoveredBy({"api-destination:AssistantIT", "api-chat:AssistantIT"})
+    void dst16() {
     }
 
     @Requirement("NTF-1")

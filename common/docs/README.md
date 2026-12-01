@@ -19,7 +19,7 @@ The shared toolbox the API services are built from, so they all look and behave 
 
 - **CMN-1** Every record has an ID, `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`. Lookups leave out deleted, and where asked disabled, records.
 - **CMN-2** Tokens are Firebase JWTs. The `role` claim becomes `ROLE_<ROLE>`, and the caller's platform ID comes from the `userId` claim.
-- **CMN-3** Errors map to 400, 403, 404, 422 or 500, with one body shape.
+- **CMN-3** Errors map to 400, 402, 403, 404, 409, 422, 429 or 500, with one body shape.
 - **CMN-4** Offset pages take `page` and `pageSize` up to 100. Cursor pages take `cursor` and `limit` up to 100.
 - **CMN-5** Unique rules are declared on the entity class and enforced in each service's DDL. See [Conventions](#conventions).
 - **CMN-6** An uploaded picture is never served as uploaded: it is drawn again as a JPEG, upright, without any of the original's EXIF (GPS location included), and the original is deleted. Only JPEG, PNG and WebP are accepted, up to 50 million pixels.
@@ -151,3 +151,6 @@ sequenceDiagram
 | `AccessDeniedException` | 403 |
 | `IllegalStateException` (a business rule was broken) | 422 |
 | Bean validation failure | 400, with `validationErrors` |
+| `InsufficientTokensException` | 402 |
+| `ConflictException` (the request was based on something that has since changed) | 409 |
+| `TooManyRequestsException` | 429 |

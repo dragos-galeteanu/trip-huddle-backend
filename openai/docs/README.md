@@ -67,7 +67,7 @@ sequenceDiagram
   - **JSON:** when a job carries `jsonSchema` and `schemaName`, the answer is asked for as `json_schema` in strict mode. Strict mode needs every property listed in `required` and `additionalProperties: false`. The requester owns the schema.
   - **Web search:** with `isWebSearch`, the `web_search` tool is on. The pages the answer cites come back as `citations`, without repeats, in order of first use.
 - **Embeddings** go through `POST /embeddings`, as floats.
-- **Models:** the job's `model` if given, else the model configured for its `task`, else the default `integration.openai.model`. The default config sends `itinerary`, `visa-guidance` and `place-question` to a stronger model.
+- **Models:** the job's `model` if given, else the model configured for its `task`, else the default `integration.openai.model`. The default config sends `itinerary`, `visa-guidance`, `place-question` and `group-assistant` (Huddle AI) to a stronger model.
 - **Retries:**
   - **Up to `max-attempts` (3):** rate limits (429), timeouts and server errors are retried, with doubling pauses capped at `max-retry-ms`. A `Retry-After` from OpenAI is honoured, within that cap.
   - **Cut short:** an answer cut short at the token limit is retried with twice the room, up to four times the job's limit.
@@ -84,7 +84,7 @@ sequenceDiagram
 | Property | Env | Default | Meaning |
 |---|---|---|---|
 | `concurrency` | `OPENAI_WORKER_CONCURRENCY` | 4 | jobs run at once per instance, so calls in flight |
-| `task-models.<task>` | `OPENAI_MODEL_ITINERARY`, `OPENAI_MODEL_VISA`, `OPENAI_MODEL_QUESTION` | `gpt-4.1` for `itinerary`, `visa-guidance`, `place-question` | the model per task |
+| `task-models.<task>` | `OPENAI_MODEL_ITINERARY`, `OPENAI_MODEL_VISA`, `OPENAI_MODEL_QUESTION`, `OPENAI_MODEL_ASSISTANT` | `gpt-4.1` for `itinerary`, `visa-guidance`, `place-question`, `group-assistant` | the model per task |
 | `embedding-model` | `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | the embedding model |
 | `max-output-tokens` | | 4000 | default limit on an answer |
 | `max-attempts` | | 3 | calls per job |

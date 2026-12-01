@@ -35,6 +35,7 @@ integration:
         itinerary: ${OPENAI_MODEL_ITINERARY:gpt-4.1}
         visa-guidance: ${OPENAI_MODEL_VISA:gpt-4.1}
         place-question: ${OPENAI_MODEL_QUESTION:gpt-4.1}
+        group-assistant: ${OPENAI_MODEL_ASSISTANT:gpt-4.1}
       embedding-model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
       max-output-tokens: 4000
       max-attempts: 3

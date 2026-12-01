@@ -5,6 +5,7 @@ import com.triphuddle.api.destination.semantic.SemanticSearchService;
 import com.triphuddle.api.destination.visa.VisaGuidanceService;
 import com.triphuddle.api.destination.content.ContentMaintenance;
 import com.triphuddle.api.destination.trip.ItineraryService;
+import com.triphuddle.api.destination.trip.ProposalService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,6 +26,7 @@ public class ContentJobs {
     private final VisaGuidanceService visaGuidanceService;
     private final QuestionService questionService;
     private final SemanticSearchService semanticSearchService;
+    private final ProposalService proposalService;
 
     /**
      * Run one batch of each.
@@ -38,10 +40,11 @@ public class ContentJobs {
             int itinerariesGivenUp = itineraryService.failOverdue();
             int visasGivenUp = visaGuidanceService.giveUpOverdue();
             int questionsGivenUp = questionService.giveUpOverdue();
-            if (resent + refreshed + itinerariesGivenUp + visasGivenUp + questionsGivenUp > 0) {
+            int proposalsExpired = proposalService.expireDue();
+            if (resent + refreshed + itinerariesGivenUp + visasGivenUp + questionsGivenUp + proposalsExpired > 0) {
                 log.info("Content maintenance [resent={}, refreshed={}, itinerariesGivenUp={}, visasGivenUp={},"
-                        + " questionsGivenUp={}]", resent, refreshed, itinerariesGivenUp, visasGivenUp,
-                        questionsGivenUp);
+                        + " questionsGivenUp={}, proposalsExpired={}]", resent, refreshed, itinerariesGivenUp,
+                        visasGivenUp, questionsGivenUp, proposalsExpired);
             }
         } catch (RuntimeException e) {
             log.error("Content maintenance failed", e);

@@ -43,6 +43,9 @@ public class ChatMessage extends BaseMongoDocument {
     // Set on SYSTEM messages only.
     private SystemMessageEvent systemEvent;
 
+    // Set on ASSISTANT messages only, which have no sender.
+    private AssistantInfo assistant;
+
     private ObjectId replyToMessageId;
 
     private List<MessageAttachment> attachments = new ArrayList<>();

@@ -57,7 +57,7 @@ final class ItineraryPrompts {
                 ? "" : "The travellers ask: " + instructions.strip(), itemsPerDay(plan));
     }
 
-    private static String trip(TripPlan plan, List<Place> destinations) {
+    static String trip(TripPlan plan, List<Place> destinations) {
         StringBuilder text = new StringBuilder();
         text.append("Trip: ").append(plan.getTitle()).append('\n');
         text.append("Dates: ").append(plan.getStartDate()).append(" (")
@@ -80,7 +80,7 @@ final class ItineraryPrompts {
         return text.toString();
     }
 
-    private static String offered(Collection<Place> candidates) {
+    static String offered(Collection<Place> candidates) {
         if (candidates.isEmpty()) {
             return "";
         }

@@ -18,7 +18,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | **Accounts** | Sign-up with Firebase, email verification, profiles with uploaded pictures, preferences, and the nationalities and residence permits used for visa checks |
 | **Groups** | Create a group with a picture, invite people by email, manage members and admins |
-| **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Support tickets are handled by staff in their own chat |
+| **Chat and support** | Private and group chats in real time, with attachments, reactions, read receipts and push notifications. Huddle AI answers in group chats and proposes changes to the trip. Support tickets are handled by staff in their own chat |
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
@@ -73,6 +73,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
 - As a traveller, I block someone, mute a chat, or report a message.
+- As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
 - As a customer, I open a support ticket and talk to an agent in its chat, then rate the help I got.
 - As a support agent, I claim tickets from a queue ordered by urgency, keep internal notes, and resolve tickets.
 
@@ -177,6 +178,28 @@ sequenceDiagram
     D-->>CH: every traveller's app shows the change
 ```
 
+### Asking Huddle AI in the group chat
+
+```mermaid
+sequenceDiagram
+    actor T as Traveller
+    participant CH as Chat
+    participant D as Destinations
+    participant AI as AI worker
+    T->>CH: "@Huddle AI make Saturday calmer"
+    CH-->>T: the message, and Huddle AI's placeholder, to the whole group
+    CH-->>D: the question, with the chat's recent messages
+    D->>D: member, license, budget; the group's trip as context
+    D-->>AI: group-assistant job
+    AI-->>D: a reply, and maybe a proposal
+    D->>D: keep only what the trip has, save the proposal
+    D-->>CH: the answer
+    CH-->>T: the placeholder filled in, live and by push
+    T->>D: apply the proposal
+    D->>D: unless the day changed since, replace it
+    D-->>CH: every traveller's app shows the new day
+```
+
 ### Checking visas for a group trip
 
 ```mermaid
@@ -240,6 +263,7 @@ These describe what the current code does.
 - FR-8 Users chat in private and group conversations in real time (STOMP), with up to 4,000 characters and 10 attachments per message, edits, deletes, reactions, typing and read receipts.
 - FR-9 Users can block, mute and report. Staff review reports and may remove messages.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
+- FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -277,7 +301,7 @@ These describe what the current code does.
 ### Non-functional
 
 - NFR-1 **Security.** Every request carries a Firebase token, checked at the gateway and again by the service. Every operation is decided by the resource's authorization policy. The Stripe webhook is verified by signature.
-- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Deleted users' personal rows are removed or emptied.
+- NFR-2 **Privacy.** No service reads another's database. Visa guidance holds nothing about any one traveller. Questions, favourites and travel documents are visible only to their owner. Huddle AI sees only the recent messages of the group chat where it is asked, never private or support chats. Deleted users' personal rows are removed or emptied.
 - NFR-3 **Loose coupling.** Services talk only through RabbitMQ, never over HTTP. A stopped service delays work but doesn't fail other services' requests.
 - NFR-4 **Reliability.** Every consumer can take the same message twice. Failed messages are retried three times, then go to a dead-letter queue. Messages are published only after their transaction commits. Payments use idempotency keys.
 - NFR-5 **Scalability.** Services are stateless and run as several instances. Scheduled jobs share work with `SKIP LOCKED`. Real-time events reach every instance through the STOMP relay.
@@ -426,6 +450,8 @@ flowchart LR
     U -- "UserRegistered, Disabled, Deleted" --> CH[api-chat]
     G -- "Group*, GroupMembership*" --> CH
     CH -- "SendPushRequest" --> N
+    CH -- "AssistantRequested" --> D
+    D -- "AssistantReplied" --> CH
     CH -- "SupportTicket*" --> U
     G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> L[api-license]
     L -- "LicenseSubscription*" --> U
@@ -458,7 +484,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
-| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
 | `notification` | none | device tokens |
 
 Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.
@@ -469,7 +495,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 |---|---|
 | Service discovery | every service registers with Eureka; the gateway routes to `lb://<SERVICE-NAME>` |
 | Resilience | a circuit breaker and a 60s time limit per route at the gateway |
-| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 403, 404, 422, 500 |
+| Errors | `GlobalExceptionHandler` returns one `ErrorResponse` shape: 400, 402, 403, 404, 409, 422, 429, 500 |
 | API documentation | each API service serves OpenAPI at `/api-docs`; the gateway exposes it at `/<service>/v3/api-docs` |
 | Tracing | every service reports to Zipkin at `http://zipkin:9411` |
 | Pagination | `page` (from 1) and `pageSize` (up to 100) in, `Paginated<T>` out. Feeds and work queues use cursors instead: `cursor` and `limit` in, `CursorPaginated<T>` out |

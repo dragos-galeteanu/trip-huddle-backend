@@ -213,6 +213,25 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handle a request based on a version of a resource that has since changed.
+     * @param ex the exception
+     * @param request the HTTP request
+     * @return the error response
+     */
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ErrorResponse> handleConflictException(ConflictException ex, HttpServletRequest request) {
+        log.warn("Conflict [path={}, message={}]", request.getRequestURI(), ex.getMessage());
+        ErrorResponse errorResponse = new ErrorResponse(
+                Instant.now(),
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                request.getRequestURI(),
+                ex.getMessage(),
+                null);
+        return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
+    }
+
+    /**
      * Handle too many requests exceptions.
      * @param ex the exception
      * @param request the HTTP request

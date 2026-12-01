@@ -2,10 +2,12 @@ package com.triphuddle.api.chat.entity;
 
 /**
  * A {@code USER} message is written by a participant, a {@code SYSTEM} one records a change to the
- * conversation, and an {@code INTERNAL_NOTE} is only seen by the staff of a support chat.
+ * conversation, an {@code INTERNAL_NOTE} is only seen by the staff of a support chat, and an {@code ASSISTANT} one is
+ * Huddle AI's answer in a group's chat.
  */
 public enum MessageKind {
     USER,
     SYSTEM,
-    INTERNAL_NOTE
+    INTERNAL_NOTE,
+    ASSISTANT
 }
