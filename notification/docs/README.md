@@ -10,8 +10,9 @@ The backend's post office. Other services ask it to send an email of a given typ
 
 ## User stories
 
-- As a user, I get emails to verify my address, welcome me, reset my password, invite me to a group, follow my support tickets, my subscription and payments, and tell me my itinerary is ready.
-- As a user, I get pushes on all my phones for new messages and finished itineraries, and none on a phone I signed out of.
+- As a user, I get emails to verify my address, welcome me, reset my password, invite me to a group, follow my support tickets, my subscription and payments, tell me my itinerary is ready, and remind me about travel documents and debts.
+- As a user, I get pushes on all my phones for new messages, Huddle AI replies, trip comments, new expenses, finished itineraries and reminders, and none on a phone I signed out of.
+- As a user, I don't get the kinds of push I turned off in my notification settings.
 - As a service, I ask for an email by its type with the data it needs, without knowing anything about SMTP or templates.
 - As an operator, I find every email that couldn't be sent in the dead-letter queue's log.
 

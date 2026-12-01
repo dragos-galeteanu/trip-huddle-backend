@@ -63,14 +63,14 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, the activity feed, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages and polls, the activity feed and its read markers, preferences and notification settings, device tokens and push opt-outs, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
 | AI | OpenAI Responses API (structured JSON, web search). `gpt-4o-mini` for bulk work, `gpt-4.1` for itineraries, visas and questions, `text-embedding-3-small` for embeddings |
 | Open data | Wikidata SPARQL, Wikimedia Commons, the passport-index visa dataset (MIT) |
 | Notifications | Thymeleaf email templates over SMTP; Firebase Cloud Messaging |
-| Code | Spring Data JPA (Hibernate), Lombok, MapStruct, Bean Validation, springdoc OpenAPI |
+| Code | Spring Data JPA (Hibernate), Flyway, Lombok, MapStruct, Bean Validation, springdoc OpenAPI |
 | Operations | Zipkin tracing, Docker Compose for local infrastructure |
 
 ## Who uses it
@@ -343,7 +343,7 @@ These describe what the current code does.
 - FR-27 Users write one review per place (rating 1 to 5). Three open reports hide a review until staff decide. Summaries show the count, the average and the spread.
 
 **Notifications**
-- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, finished itineraries, trip comments, new expenses, travel documents and expense reminders).
+- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, Huddle AI replies, finished itineraries, trip comments, new expenses, travel documents and expense reminders), each of the latter turned off or on in the user's notification settings.
 
 ### Non-functional
 
@@ -522,7 +522,7 @@ flowchart LR
     D -- "ItineraryFinished, TripPlanChanged, TripPlanDeleted, TripActivity" --> CH
     D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
     D -- "SendPushRequest" --> N
-    U -- "UserDevice*" --> N
+    U -- "UserDevice*, UserNotificationSettingsUpdated" --> N
     D -- "TripPlanChanged, TripPlanDeleted" --> X[api-expense]
     G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> X
     PF -- "Currency*" --> X
@@ -538,17 +538,17 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 
 | Service | PostgreSQL | MongoDB |
 |---|---|---|
-| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
+| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences, notification settings |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
 | `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
-| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages, activity feed |
+| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages (polls included), activity feed, each user's "seen up to" marker for the bell (`activity_reads`) |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
-| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, itineraries' public links, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
 | `api-expense` | `jobbie_giggle_expense`: expenses and their shares, settlements, reminders, and copies of trip plans, group members and currencies | none |
-| `notification` | none | device tokens |
+| `notification` | none | device tokens, a copy of the pushes each user turned off (`push_opt_outs`) |
 
-Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.
+Relational schemas are created by each service's Flyway migrations (`src/main/resources/db/migration`) when it starts, then checked against the entities (`ddl-auto: validate`). Each service's docs say what each migration adds.
 
 ### Cross-cutting concerns
 
@@ -1688,7 +1688,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-13** A traveller has one vote, up or down, per item or destination of their trip; two first votes at once end as one. Votes change nothing in the trip. A vote follows its place when a day is rewritten, goes with a removed item, and goes with a deleted user.
 - **DST-14** Comments on items have 1 to 2,000 characters and replies go one level deep. Deleted comments keep their place in the thread without their text, and three open reports hide one until staff decide. A comment follows its place when a day is rewritten, waits on the day when its place leaves, and comes back when the place does. A deleted user's comments lose their text and author.
 - **DST-15** A group's admin can remind a member of the trip who hasn't entered their travel documents, once a day per member and trip, by email (verified users only) and push.
-- **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409, `STALE`) if its day changed since, and after 48 hours it expires.
+- **DST-16** Huddle AI answers only members of a group with its license, within the day's AI hard limit and the asker's share, without using the itinerary quota. A proposal links only known, listed places and touches only the itinerary and days it was shown; a proposal with nothing left is dropped. Applying it is refused (409 `PROPOSAL_STALE`, and the proposal becomes `STALE`) if its day changed since, and after 48 hours it expires (409 `PROPOSAL_EXPIRED`).
 - **DST-17** Any signed-in user reads their own access and AI itinerary quota (limit, used this month, when it resets) and those of each group they are a member of, never another group's. `hasAccess` matches what the other routes decide, the grace included.
 - **DST-18** A plan's changes and deletion, and an itinerary being asked for, reach every traveller of that moment as activity events, the deletion included for the travellers the plan had. Events about an item, destination or proposal name it (`itemTitle`) and the plan (`planTitle`).
 - **DST-19** A plan's proposals are listed newest first by status to whoever reads the plan, and every outcome (applied, rejected, stale, expired) is published once, with the proposal, to the plan's travellers.
@@ -1774,7 +1774,7 @@ Copies kept from events: countries (api-platform), license subscriptions with en
 | `GET /itinerary-comment-reports?isOpen=&cursor=&limit=` | staff |
 | `POST /itinerary-comment-reports/{id}/resolve?isHiding=` | Admin, Support |
 | `GET /trip-plans/{planId}/assistant-proposals?status=&cursor=&limit=` | the plan's travellers, staff: its proposals newest first, each as below; `status` takes `PROPOSED`, `APPLIED`, `REJECTED`, `STALE` or `EXPIRED`, once or more (`?status=PROPOSED` for the chat's open votes), and all when absent |
-| `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, walking distances and votes |
+| `GET /assistant-proposals/{id}` | the plan's travellers, staff: the proposal with its items, places, straight-line kilometres between a day's places before and after (`REPLACE_DAY`), and votes |
 | `POST /trip-plans/replay` | Admin: publishes every live plan again as `TripPlanChangedEvent` (not created), for a service that started keeping a copy after they were made (api-expense at rollout); answers `{published}`. Consumers keep the latest change, so for them nothing is new |
 | `POST /assistant-proposals/{id}/apply`, `/reject` | the plan's travellers; `409` when its day changed since or it expired |
 | `POST /trip-plans/{id}/visas/reminders {userId}` | an admin of the plan's group; answers `202`, or `429` within 24 hours of the last reminder |
@@ -2102,7 +2102,7 @@ Each integration test empties the `destination_*` tables afterwards. Coverage is
 
 ## Schema
 
-Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`, [V3](../src/main/resources/db/migration/V3__create_votes_comments_and_reminders.sql) the votes (with their partial unique index), the itinerary comments and their reports, and the visa reminders, and [V4](../src/main/resources/db/migration/V4__create_assistant_tables.sql) Huddle AI's requests and proposals. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
+Flyway's [V1](../src/main/resources/db/migration/V1__create_destination_schema.sql) creates the extensions, the tables, and what JPA doesn't map: the `geo` column, `destination_norm()` and the search indexes, the visa rules, AI usage and embedding tables, and the partial unique indexes. A database whose tables existed before the migrations is baselined at `V1`, so it skips it. [V2](../src/main/resources/db/migration/V2__add_itinerary_version.sql) adds the itineraries' `version`, [V3](../src/main/resources/db/migration/V3__create_votes_comments_and_reminders.sql) the votes (with their partial unique index), the itinerary comments and their reports, and the visa reminders, [V4](../src/main/resources/db/migration/V4__create_assistant_tables.sql) Huddle AI's requests and proposals, and [V5](../src/main/resources/db/migration/V5__create_itinerary_shares.sql) the itineraries' public links, with a partial unique index for one live link per itinerary. It needs PostGIS and pgvector: docker-compose now builds `docker/postgres`, which adds pgvector to `postgis/postgis:16-3.4` (from the PostgreSQL apt archive, as that image is on Debian bullseye). Run `docker compose build postgres` and recreate the container; the data volume carries over; on an existing volume, also run `CREATE DATABASE jobbie_giggle_destination;`.
 
 ### Constraints added later
 
@@ -3235,8 +3235,9 @@ The backend's post office. Other services ask it to send an email of a given typ
 
 ## User stories
 
-- As a user, I get emails to verify my address, welcome me, reset my password, invite me to a group, follow my support tickets, my subscription and payments, and tell me my itinerary is ready.
-- As a user, I get pushes on all my phones for new messages and finished itineraries, and none on a phone I signed out of.
+- As a user, I get emails to verify my address, welcome me, reset my password, invite me to a group, follow my support tickets, my subscription and payments, tell me my itinerary is ready, and remind me about travel documents and debts.
+- As a user, I get pushes on all my phones for new messages, Huddle AI replies, trip comments, new expenses, finished itineraries and reminders, and none on a phone I signed out of.
+- As a user, I don't get the kinds of push I turned off in my notification settings.
 - As a service, I ask for an email by its type with the data it needs, without knowing anything about SMTP or templates.
 - As an operator, I find every email that couldn't be sent in the dead-letter queue's log.
 

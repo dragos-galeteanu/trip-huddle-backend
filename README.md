@@ -34,14 +34,14 @@ This repository is the backend: a set of small services behind one API gateway, 
 |---|---|
 | Language and framework | Java 17, Spring Boot 3.2.2, Spring Cloud 2023.0.0, one Maven multi-module project |
 | Entry point and discovery | Spring Cloud Gateway with Resilience4j circuit breakers; Netflix Eureka |
-| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages, the activity feed, preferences, device tokens, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
+| Data | PostgreSQL 16 (with PostGIS, pgvector, pg_trgm and unaccent for places), MongoDB 7 (chat messages and polls, the activity feed and its read markers, preferences and notification settings, device tokens and push opt-outs, feature flags), Google Cloud Storage (attachments, photos, profile and group pictures) |
 | Messaging | RabbitMQ: work queues, fanout exchanges, dead-letter queues, and the STOMP relay for real time |
 | Identity | Firebase Authentication (ID tokens with `userId` and `role` claims), Firebase Admin SDK |
 | Payments | Stripe Checkout, Billing and webhooks, through stripe-java 34.1.0 (API `2026-10-28.endive`) |
 | AI | OpenAI Responses API (structured JSON, web search). `gpt-4o-mini` for bulk work, `gpt-4.1` for itineraries, visas and questions, `text-embedding-3-small` for embeddings |
 | Open data | Wikidata SPARQL, Wikimedia Commons, the passport-index visa dataset (MIT) |
 | Notifications | Thymeleaf email templates over SMTP; Firebase Cloud Messaging |
-| Code | Spring Data JPA (Hibernate), Lombok, MapStruct, Bean Validation, springdoc OpenAPI |
+| Code | Spring Data JPA (Hibernate), Flyway, Lombok, MapStruct, Bean Validation, springdoc OpenAPI |
 | Operations | Zipkin tracing, Docker Compose for local infrastructure |
 
 ## Who uses it
@@ -314,7 +314,7 @@ These describe what the current code does.
 - FR-27 Users write one review per place (rating 1 to 5). Three open reports hide a review until staff decide. Summaries show the count, the average and the spread.
 
 **Notifications**
-- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, finished itineraries, trip comments, new expenses, travel documents and expense reminders).
+- FR-28 The system sends templated emails (verification, welcome, password reset, invitations, tickets, subscriptions, payments, itineraries, travel documents and expense reminders) and pushes (new messages, Huddle AI replies, finished itineraries, trip comments, new expenses, travel documents and expense reminders), each of the latter turned off or on in the user's notification settings.
 
 ### Non-functional
 
@@ -493,7 +493,7 @@ flowchart LR
     D -- "ItineraryFinished, TripPlanChanged, TripPlanDeleted, TripActivity" --> CH
     D -- "ItineraryFinished, TravelDocumentsReminderRequested" --> U
     D -- "SendPushRequest" --> N
-    U -- "UserDevice*" --> N
+    U -- "UserDevice*, UserNotificationSettingsUpdated" --> N
     D -- "TripPlanChanged, TripPlanDeleted" --> X[api-expense]
     G -- "GroupMembership*, GroupDisabled, GroupDeleted" --> X
     PF -- "Currency*" --> X
@@ -509,17 +509,17 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 
 | Service | PostgreSQL | MongoDB |
 |---|---|---|
-| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences |
+| `api-user` | `jobbie_giggle_user`: users, profiles and their pictures' paths, travel documents, password reset requests | preferences, notification settings |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
 | `api-group` | `jobbie_giggle_group`: groups and their pictures' paths, memberships, invitations | none |
-| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages, activity feed |
+| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages (polls included), activity feed, each user's "seen up to" marker for the bell (`activity_reads`) |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
-| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
+| `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, votes and comments, Huddle AI requests and proposals, itineraries' public links, visas and reminders, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
 | `api-expense` | `jobbie_giggle_expense`: expenses and their shares, settlements, reminders, and copies of trip plans, group members and currencies | none |
-| `notification` | none | device tokens |
+| `notification` | none | device tokens, a copy of the pushes each user turned off (`push_opt_outs`) |
 
-Relational schemas are checked at startup (`ddl-auto: validate`) and created by hand, so the tables must exist before a service starts. Each service's docs hold its DDL.
+Relational schemas are created by each service's Flyway migrations (`src/main/resources/db/migration`) when it starts, then checked against the entities (`ddl-auto: validate`). Each service's docs say what each migration adds.
 
 ### Cross-cutting concerns
 
