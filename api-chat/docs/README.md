@@ -18,6 +18,8 @@ Everything people say to each other in TripHuddle: private chats between two use
 - As a support agent, I work a queue sorted by urgency, claim tickets, write internal notes the customer never sees, and resolve or close them.
 - As a moderator, I review reported messages and remove the bad ones.
 - As a traveller, I'm told live when my group's itinerary is ready.
+- As a traveller, I see a trip change live when a fellow traveller edits it or a day is rewritten.
+- As a traveller, I see which fellow travellers are viewing the trip with me.
 
 ## Main flows
 
@@ -49,6 +51,8 @@ sequenceDiagram
 - **CHT-6** A customer has at most 3 ongoing tickets. Tickets follow their status rules, close 7 days after being resolved, and can be rated 1 to 5.
 - **CHT-7** Internal notes never reach the customer.
 - **CHT-8** Real-time events reach every instance through RabbitMQ's STOMP relay. Message history, conversations, tickets and reports use cursor pagination.
+- **CHT-9** A change to a trip reaches the user topics of its travellers only. The copy of trip plans keeps the latest change, and a deleted plan stays deleted.
+- **CHT-10** Presence on a trip reaches only the plan's other travellers (the active members of its group's chat), never across a block. It is not stored, at most one heartbeat per user and trip is passed on every 10 seconds, and it expires 45 seconds after the last.
 
 ---
 
@@ -134,6 +138,13 @@ erDiagram
         string toValue
     }
     CHAT_USER { uuid userId "unique" }
+    CHAT_TRIP_PLAN {
+        uuid planId "unique"
+        string ownerType "USER, GROUP"
+        uuid ownerId
+        uuid groupId
+        timestamp changedAt
+    }
     USER_BLOCK { uuid blockerId uuid blockedId }
     MESSAGE_REPORT {
         string messageId
@@ -145,7 +156,9 @@ erDiagram
 
 Every record also has `createdAt`, `updatedAt`, `disabledAt` and `deletedAt`.
 
-Flyway's [V1](../src/main/resources/db/migration/V1__create_chat_schema.sql) creates the tables, the sequence `support_ticket_number_seq` that ticket numbers are drawn from, and the partial index below; `ddl-auto: validate` then checks the tables at startup.
+Flyway's [V1](../src/main/resources/db/migration/V1__create_chat_schema.sql) creates the tables, the sequence `support_ticket_number_seq` that ticket numbers are drawn from, and the partial index below; `ddl-auto: validate` then checks the tables at startup. [V2](../src/main/resources/db/migration/V2__create_chat_trip_plans.sql) adds `chat_trip_plans`.
+
+**Trip plans:** a copy of api-destination's plans, from its events, so presence knows who shares a plan. An event with a `changedAt` no later than the copy's is ignored, and a deleted plan stays deleted. A deletion heard before the plan itself leaves a row with no owner, which only stops the late creation.
 
 ## Constraints
 
@@ -279,8 +292,14 @@ sequenceDiagram
 | `CONVERSATION_UPDATED` | none: refetch the conversation |
 | `TICKET_UPDATED` | `SupportTicketResponse` as staff see it; only on `/topic/support.queue` |
 | `ITINERARY_FINISHED` | `ItineraryFinishedEvent` from api-destination, with no conversation; on each traveller's user topic |
+| `TRIP_UPDATED` | `TripActivityEvent` from api-destination, with no conversation; on each traveller's user topic. Refetch or patch that plan or itinerary; drop an event whose `params.version` isn't above the copy held, and a repeated `eventId` |
+| `PRESENCE` | `{userId, context, isViewing, expiresAt}`; a fellow traveller is viewing a trip, or stopped |
 
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
+- **Presence**: `SEND /app/presence` with `{"context": "trip-plan:<planId>", "isViewing": true}` on opening a trip and every 20 seconds while it is open, and `"isViewing": false` on leaving.
+  - Only a group's plan has others to tell: the caller must be an active member of the group's chat, and the event goes to the other active members, except anyone the caller blocks or is blocked by. Anything else is dropped without an ERROR frame.
+  - One heartbeat per user and trip is passed on every 10 seconds; leaving always goes through. The throttle is per instance, which only lets a little more noise through.
+  - Clients stop showing a viewer at `expiresAt` (45 seconds on) unless a newer heartbeat comes. Nothing is stored, so a newcomer sees others within one heartbeat.
 - With `app.chat.broker.relay-enabled=false` an in-memory broker is used instead of RabbitMQ. Events then only reach clients connected to the same instance, so turn it off only for a single instance.
 
 ## Attachments
@@ -319,6 +338,8 @@ For each new message, the service publishes a `SendPushRequest` to the notificat
 | consumes | `GroupMembershipUpdatedEvent` | follows their role |
 | consumes | `GroupMembershipDisabledEvent`, `GroupMembershipDeletedEvent` | the member leaves the chat |
 | consumes | `ItineraryFinishedEvent` | on `destination.itinerary.finished.chat.queue`; sends `ITINERARY_FINISHED` to the travellers' sockets |
+| consumes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | on `destination.trip-plan.changed.chat.queue` and `destination.trip-plan.deleted.chat.queue`; keeps the copy of trip plans |
+| consumes | `TripActivityEvent` | on `destination.trip.activity.chat.queue`; sends `TRIP_UPDATED` to the travellers' sockets |
 | publishes | `ChatMessageSentEvent`, `ChatMessageEditedEvent`, `ChatMessageDeletedEvent` | a message is sent, edited or deleted |
 | publishes | `ChatMessageReportedEvent` | a message is reported |
 | publishes | `SendPushRequest` | a new message should reach phones |
@@ -352,5 +373,6 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).
 - `ModerationIT`: one open report per reader, what can't be reported, the review with its context, removal and the staff list (CHT-5).
+- `TripsAndPresenceIT`: trip changes reaching travellers only, the plan copy's ordering and deletions (CHT-9); presence to the other members only, the throttle, blocks, and everything dropped (CHT-10). `PresenceServiceTest` moves a clock past the 10-second throttle.
 
 Each integration test empties the tables and the message collection afterwards. Coverage is enforced: 85% of lines and 75% of branches, unit and integration tests together, excluding DTOs.

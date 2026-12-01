@@ -206,8 +206,10 @@ public class TripController {
     @Operation(summary = "Reorder a day")
     @PreAuthorize("@TripPolicy.canUseItinerary(authentication, #itineraryId)")
     public ResponseEntity<ItineraryResponse> reorder(@PathVariable UUID itineraryId, @PathVariable int dayNumber,
-                                                     @RequestBody List<UUID> itemIds) {
-        return ResponseEntity.ok(itineraryService.reorder(itineraryId, dayNumber, itemIds));
+                                                     @RequestBody List<UUID> itemIds,
+                                                     Authentication authentication) {
+        return ResponseEntity.ok(itineraryService.reorder(itineraryId, dayNumber, itemIds,
+                SecurityUtils.extractUserId(authentication)));
     }
 
     /**
@@ -222,8 +224,10 @@ public class TripController {
     @Operation(summary = "Add to a day")
     @PreAuthorize("@TripPolicy.canUseItinerary(authentication, #itineraryId)")
     public ResponseEntity<ItineraryResponse> addItem(@PathVariable UUID itineraryId, @PathVariable int dayNumber,
-                                                     @Valid @RequestBody ItineraryItemRequest request) {
-        return ResponseEntity.ok(itineraryService.addItem(itineraryId, dayNumber, request));
+                                                     @Valid @RequestBody ItineraryItemRequest request,
+                                                     Authentication authentication) {
+        return ResponseEntity.ok(itineraryService.addItem(itineraryId, dayNumber, request,
+                SecurityUtils.extractUserId(authentication)));
     }
 
     /**
@@ -236,7 +240,9 @@ public class TripController {
     @DeleteMapping("/itineraries/{itineraryId}/items/{itemId}")
     @Operation(summary = "Remove from a day")
     @PreAuthorize("@TripPolicy.canUseItinerary(authentication, #itineraryId)")
-    public ResponseEntity<ItineraryResponse> removeItem(@PathVariable UUID itineraryId, @PathVariable UUID itemId) {
-        return ResponseEntity.ok(itineraryService.removeItem(itineraryId, itemId));
+    public ResponseEntity<ItineraryResponse> removeItem(@PathVariable UUID itineraryId, @PathVariable UUID itemId,
+                                                        Authentication authentication) {
+        return ResponseEntity.ok(itineraryService.removeItem(itineraryId, itemId,
+                SecurityUtils.extractUserId(authentication)));
     }
 }

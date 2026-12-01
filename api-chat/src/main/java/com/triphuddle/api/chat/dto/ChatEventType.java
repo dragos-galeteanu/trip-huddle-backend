@@ -15,5 +15,10 @@ public enum ChatEventType {
     // Only on the support queue topic, with the ticket as staff see it.
     TICKET_UPDATED,
     // From api-destination, with no conversation: the payload is the ItineraryFinishedEvent.
-    ITINERARY_FINISHED
+    ITINERARY_FINISHED,
+    // From api-destination, with no conversation: the payload is the TripActivityEvent. Clients refetch or patch
+    // that plan or itinerary, and drop an event whose params.version is not above the copy they hold.
+    TRIP_UPDATED,
+    // A fellow traveller is viewing a trip, or stopped; the payload is a PresencePayload. Never stored.
+    PRESENCE
 }

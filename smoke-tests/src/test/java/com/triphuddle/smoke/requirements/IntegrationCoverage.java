@@ -278,6 +278,16 @@ final class IntegrationCoverage {
     void cht7() {
     }
 
+    @Requirement("CHT-9")
+    @CoveredBy({"api-chat:TripsAndPresenceIT"})
+    void cht9() {
+    }
+
+    @Requirement("CHT-10")
+    @CoveredBy({"api-chat:TripsAndPresenceIT", "api-chat:PresenceServiceTest"})
+    void cht10() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {
@@ -332,6 +342,11 @@ final class IntegrationCoverage {
     @Requirement({"FR-31", "DST-11"})
     @CoveredBy({"api-destination:TripsIT"})
     void dst11() {
+    }
+
+    @Requirement({"FR-32", "DST-12"})
+    @CoveredBy({"api-destination:TripsIT", "api-chat:TripsAndPresenceIT"})
+    void dst12() {
     }
 
     @Requirement("NTF-1")

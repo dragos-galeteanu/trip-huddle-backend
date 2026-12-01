@@ -9,6 +9,7 @@ import com.triphuddle.amqp.ai.AiTextCompletedContract;
 import com.triphuddle.amqp.ai.AiTextCompletedEvent;
 import com.triphuddle.amqp.ai.AiTextRequestedContract;
 import com.triphuddle.amqp.ai.AiTextRequestedEvent;
+import com.triphuddle.amqp.destination.TripActivityType;
 import com.triphuddle.api.destination.config.ContentProperties;
 import com.triphuddle.api.destination.config.TripProperties;
 import com.triphuddle.api.destination.dto.ItineraryDayResponse;
@@ -169,6 +170,8 @@ public class ItineraryService {
         List<ItineraryDay> others = itinerary.getDays().stream().filter(other -> other != day).toList();
         send(day.getPendingJobId(), DAY_TASK, itinerary.getLanguageCode(), ItineraryPrompts.day(plan, destinations,
                 candidatesFor(destinations, plan), day, others, instructions), "itinerary_day", ItinerarySchemas.DAY);
+        notifier.activity(itinerary, userId, TripActivityType.DAY_REWRITE_STARTED, day.getId(),
+                Map.of("dayNumber", String.valueOf(dayNumber)));
         log.info("Itinerary day requested [itineraryId={}, day={}, userId={}]", itineraryId, dayNumber, userId);
         return toResponse(itinerary);
     }
@@ -230,7 +233,19 @@ public class ItineraryService {
      */
     public int failOverdue() {
         Instant cutoff = clock.instant().minus(Duration.ofMinutes(properties.pendingTimeoutMinutes()));
-        int days = itineraryRepository.clearOverdueDays(cutoff);
+        int days = 0;
+        for (Itinerary itinerary : itineraryRepository.lockWithOverdueDays(cutoff, PageRequest.of(0, 50))) {
+            for (ItineraryDay day : itinerary.getDays()) {
+                if (day.getPendingJobId() != null && day.getRequestedAt() != null
+                        && day.getRequestedAt().isBefore(cutoff)) {
+                    // The day stays as it was, and the travellers can ask again.
+                    day.setPendingJobId(null);
+                    notifier.activity(itinerary, null, TripActivityType.DAY_REWRITE_FAILED, day.getId(),
+                            Map.of("dayNumber", String.valueOf(day.getDayNumber())));
+                    days++;
+                }
+            }
+        }
         List<Itinerary> overdue = itineraryRepository.lockOverdue(cutoff, PageRequest.of(0, 50));
         overdue.forEach(itinerary -> {
             itinerary.setPendingJobId(null);
@@ -245,9 +260,10 @@ public class ItineraryService {
      * @param itineraryId the ID of the itinerary
      * @param dayNumber the day
      * @param itemIds every item of the day, in the new order
+     * @param userId the traveller reordering
      * @return the itinerary
      */
-    public ItineraryResponse reorder(UUID itineraryId, int dayNumber, List<UUID> itemIds) {
+    public ItineraryResponse reorder(UUID itineraryId, int dayNumber, List<UUID> itemIds, UUID userId) {
         ItineraryDay day = dayOf(lockReady(itineraryId), dayNumber);
         Map<UUID, ItineraryItem> byId = day.getItems().stream()
                 .collect(Collectors.toMap(ItineraryItem::getId, Function.identity()));
@@ -258,7 +274,7 @@ public class ItineraryService {
             byId.get(itemIds.get(position)).setPosition(position);
         }
         day.getItems().sort((a, b) -> Integer.compare(a.getPosition(), b.getPosition()));
-        return changed(day.getItinerary());
+        return changed(day.getItinerary(), userId, dayNumber, null);
     }
 
     /**
@@ -267,9 +283,10 @@ public class ItineraryService {
      * @param itineraryId the ID of the itinerary
      * @param dayNumber the day
      * @param request the item
+     * @param userId the traveller adding it
      * @return the itinerary
      */
-    public ItineraryResponse addItem(UUID itineraryId, int dayNumber, ItineraryItemRequest request) {
+    public ItineraryResponse addItem(UUID itineraryId, int dayNumber, ItineraryItemRequest request, UUID userId) {
         ItineraryDay day = dayOf(lockReady(itineraryId), dayNumber);
         if (request.getPlaceId() != null && placeRepository.findByIdAndDeletedAtIsNull(request.getPlaceId())
                 .filter(Place::isListed).isEmpty()) {
@@ -286,7 +303,9 @@ public class ItineraryService {
         item.setDurationMinutes(request.getDurationMinutes());
         item.setTips(blankToNull(request.getTips()));
         day.getItems().add(item);
-        return changed(day.getItinerary());
+        // Flushed first, so the new item has its ID for the event.
+        itineraryRepository.flush();
+        return changed(day.getItinerary(), userId, dayNumber, item.getId());
     }
 
     /**
@@ -294,16 +313,17 @@ public class ItineraryService {
      *
      * @param itineraryId the ID of the itinerary
      * @param itemId the ID of the item
+     * @param userId the traveller removing it
      * @return the itinerary
      */
-    public ItineraryResponse removeItem(UUID itineraryId, UUID itemId) {
+    public ItineraryResponse removeItem(UUID itineraryId, UUID itemId, UUID userId) {
         Itinerary itinerary = lockReady(itineraryId);
         for (ItineraryDay day : itinerary.getDays()) {
             if (day.getItems().removeIf(item -> item.getId().equals(itemId))) {
                 for (int position = 0; position < day.getItems().size(); position++) {
                     day.getItems().get(position).setPosition(position);
                 }
-                return changed(itinerary);
+                return changed(itinerary, userId, day.getDayNumber(), itemId);
             }
         }
         throw new ResourceNotFoundException("Item with id=%s not found".formatted(itemId));
@@ -342,11 +362,15 @@ public class ItineraryService {
             // The day stays as it was; the travellers can ask again.
             log.warn("Itinerary day not rewritten [itineraryId={}, day={}, error={}]", itinerary.getId(),
                     day.getDayNumber(), reply.error());
+            notifier.activity(itinerary, null, TripActivityType.DAY_REWRITE_FAILED, day.getId(),
+                    Map.of("dayNumber", String.valueOf(day.getDayNumber())));
             return;
         }
         day.getItems().clear();
         fillDay(day, answer, knownPlaceIds(answer.items()));
         itinerary.setVersion(itinerary.getVersion() + 1);
+        notifier.activity(itinerary, null, TripActivityType.DAY_REWRITTEN, day.getId(), Map.of(
+                "dayNumber", String.valueOf(day.getDayNumber()), "version", String.valueOf(itinerary.getVersion())));
         log.info("Itinerary day rewritten [itineraryId={}, day={}]", itinerary.getId(), day.getDayNumber());
     }
 
@@ -467,11 +491,14 @@ public class ItineraryService {
         }
     }
 
-    // Every change to a written itinerary counts, so clients can tell a newer copy from an older one.
-    private ItineraryResponse changed(Itinerary itinerary) {
+    // Every change to a written itinerary counts, so clients can tell a newer copy from an older one, and the
+    // travellers hear of it live.
+    private ItineraryResponse changed(Itinerary itinerary, UUID userId, int dayNumber, UUID itemId) {
         itinerary.setVersion(itinerary.getVersion() + 1);
         // Flushed now, so the response carries the stored updatedAt and the IDs of new items.
         itineraryRepository.saveAndFlush(itinerary);
+        notifier.activity(itinerary, userId, TripActivityType.ITINERARY_EDITED, itemId, Map.of(
+                "dayNumber", String.valueOf(dayNumber), "version", String.valueOf(itinerary.getVersion())));
         return toResponse(itinerary);
     }
 

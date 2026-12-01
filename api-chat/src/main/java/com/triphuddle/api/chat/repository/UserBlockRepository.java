@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -60,4 +61,19 @@ public interface UserBlockRepository extends BaseJpaRepository<UserBlock, UUID> 
      * @return a page of the user's blocks
      */
     Page<UserBlock> findByBlockerIdAndDeletedAtIsNull(UUID blockerId, Pageable pageable);
+
+    /**
+     * Find which of the other users block the user, or are blocked by them.
+     *
+     * @param userId the user
+     * @param otherUserIds the others
+     * @return those of the others with a block in force in either direction
+     */
+    @Query("""
+            select case when b.blockerId = :userId then b.blockedId else b.blockerId end from UserBlock b
+            where b.deletedAt is null
+              and ((b.blockerId = :userId and b.blockedId in :otherUserIds)
+                or (b.blockedId = :userId and b.blockerId in :otherUserIds))
+            """)
+    Set<UUID> findBlockedEitherWay(@Param("userId") UUID userId, @Param("otherUserIds") Collection<UUID> otherUserIds);
 }

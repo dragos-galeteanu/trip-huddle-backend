@@ -3,6 +3,13 @@ package com.triphuddle.api.destination.trip;
 import com.triphuddle.amqp.RabbitMQMessageProducer;
 import com.triphuddle.amqp.destination.ItineraryFinishedContract;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
+import com.triphuddle.amqp.destination.TripActivityContract;
+import com.triphuddle.amqp.destination.TripActivityEvent;
+import com.triphuddle.amqp.destination.TripActivityType;
+import com.triphuddle.amqp.destination.TripPlanChangedContract;
+import com.triphuddle.amqp.destination.TripPlanChangedEvent;
+import com.triphuddle.amqp.destination.TripPlanDeletedContract;
+import com.triphuddle.amqp.destination.TripPlanDeletedEvent;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.amqp.notification.NotificationPushContract;
 import com.triphuddle.amqp.notification.SendPushRequest;
@@ -14,13 +21,16 @@ import com.triphuddle.api.destination.repository.GroupMemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Tells travellers an itinerary is ready or failed: the plan's travellers on their socket (through api-chat), the
- * one who asked by push and, when ready, by email (through api-user).
+ * Tells other services about trips: an itinerary ready or failed (the travellers' sockets through api-chat, a push to
+ * the one who asked and, when ready, an email through api-user), plans changed or deleted, and every change to a
+ * trip for the travellers to see live. Everything is published once the transaction commits.
  */
 @Component
 @RequiredArgsConstructor
@@ -37,8 +47,7 @@ public class TripNotifier {
      */
     public void itineraryFinished(Itinerary itinerary) {
         TripPlan plan = itinerary.getPlan();
-        List<UUID> travellers = plan.getOwnerType() == LicenseTarget.USER ? List.of(plan.getOwnerId())
-                : groupMemberRepository.findUserIdsByGroupId(plan.getOwnerId());
+        List<UUID> travellers = travellersOf(plan);
         boolean isReady = itinerary.getStatus() == ItineraryStatus.READY;
         String planUrl = properties.planUrl().replace("{planId}", plan.getId().toString());
         ItineraryFinishedEvent event = new ItineraryFinishedEvent(itinerary.getId(), plan.getId(), plan.getTitle(),
@@ -53,4 +62,63 @@ public class TripNotifier {
         messageProducer.publishAfterCommit(push, "", NotificationPushContract.PUSH_QUEUE_NAME);
     }
 
+    /**
+     * Tell other services a plan was created or changed.
+     *
+     * @param plan the plan, saved
+     * @param isCreated whether it was just created
+     */
+    public void planChanged(TripPlan plan, boolean isCreated) {
+        messageProducer.publishAfterCommit(new TripPlanChangedEvent(plan.getId(), plan.getOwnerType().name(),
+                        plan.getOwnerId(), groupIdOf(plan), plan.getTitle(), plan.getStartDate(), plan.getEndDate(),
+                        travellersOf(plan), isCreated, now()),
+                TripPlanChangedContract.TRIP_PLAN_CHANGED_EXCHANGE_NAME, "");
+    }
+
+    /**
+     * Tell other services a plan was deleted.
+     *
+     * @param plan the plan
+     */
+    public void planDeleted(TripPlan plan) {
+        messageProducer.publishAfterCommit(new TripPlanDeletedEvent(plan.getId(), groupIdOf(plan), now()),
+                TripPlanDeletedContract.TRIP_PLAN_DELETED_EXCHANGE_NAME, "");
+    }
+
+    /**
+     * Tell the travellers something changed in their trip.
+     *
+     * @param itinerary the itinerary it concerns
+     * @param actorUserId who did it, or null
+     * @param type what happened
+     * @param targetId what it happened to, or null
+     * @param params details for the client, by name
+     */
+    public void activity(Itinerary itinerary, UUID actorUserId, TripActivityType type, UUID targetId,
+                         Map<String, String> params) {
+        TripPlan plan = itinerary.getPlan();
+        messageProducer.publishAfterCommit(new TripActivityEvent(UUID.randomUUID(), plan.getId(), itinerary.getId(),
+                        groupIdOf(plan), actorUserId, travellersOf(plan), type, targetId, Map.copyOf(params), now()),
+                TripActivityContract.TRIP_ACTIVITY_EXCHANGE_NAME, "");
+    }
+
+    /**
+     * Find who shares a plan now: its user, or its group's members as this service last heard of them.
+     *
+     * @param plan the plan
+     * @return the IDs of the travellers
+     */
+    public List<UUID> travellersOf(TripPlan plan) {
+        return plan.getOwnerType() == LicenseTarget.USER ? List.of(plan.getOwnerId())
+                : groupMemberRepository.findUserIdsByGroupId(plan.getOwnerId());
+    }
+
+    private static UUID groupIdOf(TripPlan plan) {
+        return plan.getOwnerType() == LicenseTarget.GROUP ? plan.getOwnerId() : null;
+    }
+
+    // Microseconds, as consumers store it in PostgreSQL and compare a later copy against it.
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
 }

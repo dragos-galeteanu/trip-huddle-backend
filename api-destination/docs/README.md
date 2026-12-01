@@ -21,6 +21,7 @@ The heart of the product: where to go and how. It holds the world's places, from
 - As a traveller or group member, I make a trip plan with dates, destinations, must-sees, travellers, budget, pace and interests.
 - As a traveller, I get an AI itinerary for it, and I'm told by push, email and in the app when it's ready.
 - As a traveller, I have one day rewritten, or reorder, add and remove items myself.
+- As a traveller, I see my fellow travellers' changes to the trip live.
 
 **Visas**
 - As a traveller, I see for each country on my trip what my best passport needs, with steps, costs and official links.
@@ -56,6 +57,7 @@ The [root README](../../README.md#end-to-end-flows) shows planning a trip and ch
 - **DST-9** Semantic search embeds places in the background and caches each query's embedding, so repeated searches are instant.
 - **DST-10** A deleted user's documents, marks, reviews and questions are forgotten.
 - **DST-11** An itinerary's `version` goes up by one with every change after it is written (reorder, add, remove, a day rewritten), and `updatedAt` moves with it. Refused edits and failed rewrites change neither.
+- **DST-12** Every plan created, changed or deleted, and every change to an itinerary (an edit, a day rewrite asked for, written, failed or given up on), is published once saved, to the plan's travellers of that moment. A refused edit and an answer no longer waited for publish nothing.
 
 ---
 
@@ -218,6 +220,19 @@ Each place has three sections, each generated in each language on its own and sh
 - **api-user** emails the requester `ITINERARY_READY` with a link to `plan-url` (READY only);
 - **polling:** clients without these can poll `GET /itineraries/{id}`.
 
+**Live changes:** every other change to a trip is published once its transaction commits, with the travellers of that moment (the plan's user, or its group's members as this service last heard of them).
+- **Plans:** `TripPlanChangedEvent` (with `isCreated`) on create and update, and `TripPlanDeletedEvent` on delete, each with a `changedAt` in microseconds for consumers' copies.
+- **Itineraries:** `TripActivityEvent`, which api-chat sends to each traveller's socket as `TRIP_UPDATED`:
+
+| `type` | When | `actorUserId` | `targetId` | `params` |
+|---|---|---|---|---|
+| `ITINERARY_EDITED` | items reordered, added or removed | the traveller | the item added or removed; none for a reorder | `dayNumber`, `version` |
+| `DAY_REWRITE_STARTED` | a day's rewrite is asked for | the traveller | the day | `dayNumber` |
+| `DAY_REWRITTEN` | the answer is applied | none | the day | `dayNumber`, `version` |
+| `DAY_REWRITE_FAILED` | the answer failed, or none came in time | none | the day | `dayNumber` |
+
+The other types in `TripActivityType` (votes, comments, assistant proposals) are reserved for later features.
+
 ## Visas
 
 **Rules:** one row per passport and destination, from the [passport-index dataset](https://github.com/ilyankou/passport-index-dataset) (MIT).
@@ -282,6 +297,8 @@ Each place has three sections, each generated in each language on its own and sh
 | publishes | `AiEmbeddingRequestedEvent` | `ai.embedding.requested.queue`, once its transaction commits |
 | consumes | `AiEmbeddingCompletedEvent` | `ai.embedding.completed.destination.queue` |
 | publishes | `ItineraryFinishedEvent` | `destination.itinerary.finished.exchange` (api-chat, api-user), once its transaction commits |
+| publishes | `TripPlanChangedEvent`, `TripPlanDeletedEvent` | `destination.trip-plan.changed.exchange` and `destination.trip-plan.deleted.exchange` (api-chat), once their transaction commits |
+| publishes | `TripActivityEvent` | `destination.trip.activity.exchange` (api-chat), once its transaction commits |
 | publishes | `SendPushRequest` | `notification.push.queue`, to whoever asked for the itinerary |
 
 An end that arrives before its activation is kept, so the activation can't reopen access.
@@ -317,7 +334,7 @@ An end that arrives before its activation is kept, so the activation can't reope
 - `PlacesIT`: access with the user's or the group's license and its 48 hours of grace (DST-1); the tree, unique slugs and IDs, moves, merges, hiding and deleting (DST-2); search by any name, accents and typos, distance, map areas, subtrees and ranking (DST-4).
 - `ImportsAndCategoriesIT`: imports of regions, cities and notable places with photos, again over existing places, and their failures (DST-3); photos and the category tree.
 - `ContentIT`: content written once per place, section and language and shared, the English stand-in, failures, refreshes, late answers, the daily budget, the hard limit and each reader's share, reports and regeneration (DST-5).
-- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11).
+- `TripsIT`: plans' limits, owners and groups; itineraries linking only known places, the quota taken and given back, overdue jobs, day rewrites and edits (DST-6); the version and `updatedAt` after each change (DST-11); the plan and activity events and who they name (DST-12).
 - `VisasIT`: the rule import, each traveller's easiest passport, permits lasting the trip, who sees whom, shared guidance, retries and limits (DST-7).
 - `SocialAndSemanticIT`: favourites and visits, one review per user and place, three reports hiding a review, questions (DST-8); place and query embeddings, the cache, similar places and retries (DST-9); and forgetting a deleted user (DST-10).
 

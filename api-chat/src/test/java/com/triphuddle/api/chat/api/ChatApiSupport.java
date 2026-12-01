@@ -75,7 +75,7 @@ abstract class ChatApiSupport {
     @AfterEach
     void deleteEverything() {
         jdbc.execute("truncate support_ticket_events, support_tickets, message_reports, user_blocks, "
-                + "conversation_participants, conversations, chat_users cascade");
+                + "conversation_participants, conversations, chat_users, chat_trip_plans cascade");
         mongo.remove(new org.springframework.data.mongodb.core.query.Query(), ChatMessage.class);
     }
 

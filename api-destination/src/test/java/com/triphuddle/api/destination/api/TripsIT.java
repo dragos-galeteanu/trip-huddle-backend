@@ -5,6 +5,13 @@ import com.triphuddle.amqp.ai.AiJobStatus;
 import com.triphuddle.amqp.ai.AiTextCompletedEvent;
 import com.triphuddle.amqp.ai.AiTextRequestedEvent;
 import com.triphuddle.amqp.destination.ItineraryFinishedEvent;
+import com.triphuddle.amqp.destination.TripActivityContract;
+import com.triphuddle.amqp.destination.TripActivityEvent;
+import com.triphuddle.amqp.destination.TripActivityType;
+import com.triphuddle.amqp.destination.TripPlanChangedContract;
+import com.triphuddle.amqp.destination.TripPlanChangedEvent;
+import com.triphuddle.amqp.destination.TripPlanDeletedContract;
+import com.triphuddle.amqp.destination.TripPlanDeletedEvent;
 import com.triphuddle.amqp.license.LicenseTarget;
 import com.triphuddle.amqp.notification.SendPushRequest;
 import com.triphuddle.api.destination.job.ContentJobs;
@@ -22,8 +29,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -434,6 +441,152 @@ class TripsIT extends DestinationApiSupport {
                     "timeOfDay", "EVENING", "title", "Early")).andExpect(status().isUnprocessableEntity());
             call(get(ITINERARIES + "/" + UUID.randomUUID()), Caller.ADMIN, UUID.randomUUID())
                     .andExpect(status().isNotFound());
+        }
+    }
+
+    /** DST-12: plans and every change to an itinerary are published once saved, to the travellers of the moment. */
+    @Nested
+    class LiveUpdates {
+
+        <T> List<T> sent(Class<T> type, String exchange) {
+            return published.published().stream().filter(p -> exchange.equals(p.exchange()))
+                    .map(p -> p.payload()).filter(type::isInstance).map(type::cast).toList();
+        }
+
+        List<TripActivityEvent> activities() {
+            return sent(TripActivityEvent.class, TripActivityContract.TRIP_ACTIVITY_EXCHANGE_NAME);
+        }
+
+        TripActivityEvent onlyActivity() {
+            assertThat(activities()).hasSize(1);
+            TripActivityEvent event = activities().get(0);
+            published.reset();
+            return event;
+        }
+
+        @Test
+        void a_groups_plan_is_published_with_its_members_when_created_changed_and_deleted() throws Exception {
+            UUID groupId = UUID.randomUUID();
+            license(LicenseTarget.GROUP, groupId, Map.of(ACCESS, "true"), Instant.now().plus(Duration.ofDays(30)));
+            UUID admin = UUID.randomUUID();
+            UUID member = UUID.randomUUID();
+            member(groupId, admin, "ADMIN");
+            member(groupId, member, "MEMBER");
+            Map<String, Object> request = planRequest(2);
+            request.put("groupId", groupId);
+
+            UUID plan = plan(admin, request);
+            call(put(PLANS + "/" + plan), Caller.CUSTOMER, member, request).andExpect(status().isOk());
+            call(delete(PLANS + "/" + plan), Caller.CUSTOMER, admin).andExpect(status().isNoContent());
+
+            List<TripPlanChangedEvent> changes = sent(TripPlanChangedEvent.class,
+                    TripPlanChangedContract.TRIP_PLAN_CHANGED_EXCHANGE_NAME);
+            assertThat(changes).extracting(TripPlanChangedEvent::isCreated).containsExactly(true, false);
+            TripPlanChangedEvent created = changes.get(0);
+            assertThat(created.planId()).isEqualTo(plan);
+            assertThat(created.ownerType()).isEqualTo("GROUP");
+            assertThat(created.groupId()).isEqualTo(groupId);
+            assertThat(created.title()).isEqualTo("Lisbon long weekend");
+            assertThat(created.travellerUserIds()).containsExactlyInAnyOrder(admin, member);
+            assertThat(changes.get(1).changedAt()).isAfterOrEqualTo(created.changedAt());
+            assertThat(sent(TripPlanDeletedEvent.class, TripPlanDeletedContract.TRIP_PLAN_DELETED_EXCHANGE_NAME))
+                    .singleElement().satisfies(deleted -> {
+                        assertThat(deleted.planId()).isEqualTo(plan);
+                        assertThat(deleted.groupId()).isEqualTo(groupId);
+                    });
+        }
+
+        @Test
+        void a_users_own_plan_has_only_them_as_traveller_and_no_group() throws Exception {
+            plan(traveller, planRequest(2));
+
+            assertThat(sent(TripPlanChangedEvent.class, TripPlanChangedContract.TRIP_PLAN_CHANGED_EXCHANGE_NAME))
+                    .singleElement().satisfies(created -> {
+                        assertThat(created.ownerType()).isEqualTo("USER");
+                        assertThat(created.groupId()).isNull();
+                        assertThat(created.travellerUserIds()).containsExactly(traveller);
+                    });
+        }
+
+        @Test
+        void each_edit_tells_the_travellers_who_did_what_and_the_new_version_while_a_refused_one_tells_nobody()
+                throws Exception {
+            UUID plan = plan(traveller, planRequest(2));
+            UUID id = idOf(generate(plan, traveller));
+            answer(lastRequested(), itineraryAnswer(2));
+            List<String> items = new ArrayList<>();
+            itinerary(id, traveller).get("days").get(0).get("items").forEach(item -> items.add(item.get("id").asText()));
+            published.reset();
+
+            call(put(ITINERARIES + "/" + id + "/days/1/order"), Caller.CUSTOMER, traveller, items.subList(0, 1))
+                    .andExpect(status().isUnprocessableEntity());
+            assertThat(activities()).isEmpty();
+
+            List<String> reversed = new ArrayList<>(items);
+            Collections.reverse(reversed);
+            call(put(ITINERARIES + "/" + id + "/days/1/order"), Caller.CUSTOMER, traveller, reversed);
+            TripActivityEvent reordered = onlyActivity();
+            assertThat(reordered.type()).isEqualTo(TripActivityType.ITINERARY_EDITED);
+            assertThat(reordered.planId()).isEqualTo(plan);
+            assertThat(reordered.itineraryId()).isEqualTo(id);
+            assertThat(reordered.actorUserId()).isEqualTo(traveller);
+            assertThat(reordered.travellerUserIds()).containsExactly(traveller);
+            assertThat(reordered.targetId()).isNull();
+            assertThat(reordered.params()).containsEntry("dayNumber", "1").containsEntry("version", "1");
+
+            JsonNode added = body(call(post(ITINERARIES + "/" + id + "/days/2/items"), Caller.CUSTOMER, traveller,
+                    Map.of("timeOfDay", "EVENING", "title", "Dinner")));
+            JsonNode dayTwo = added.get("days").get(1).get("items");
+            UUID newItem = UUID.fromString(dayTwo.get(dayTwo.size() - 1).get("id").asText());
+            TripActivityEvent addition = onlyActivity();
+            assertThat(addition.targetId()).isEqualTo(newItem);
+            assertThat(addition.params()).containsEntry("dayNumber", "2").containsEntry("version", "2");
+
+            call(delete(ITINERARIES + "/" + id + "/items/" + newItem), Caller.CUSTOMER, traveller);
+            TripActivityEvent removal = onlyActivity();
+            assertThat(removal.targetId()).isEqualTo(newItem);
+            assertThat(removal.params()).containsEntry("dayNumber", "2").containsEntry("version", "3");
+            assertThat(removal.eventId()).isNotEqualTo(addition.eventId());
+        }
+
+        @Test
+        void a_day_rewrite_is_announced_when_asked_for_and_when_written_failed_or_given_up_on() throws Exception {
+            UUID id = idOf(generate(plan(traveller, planRequest(2)), traveller));
+            answer(lastRequested(), itineraryAnswer(2));
+            published.reset();
+
+            call(post(ITINERARIES + "/" + id + "/days/1/regenerate"), Caller.CUSTOMER, traveller);
+            AiTextRequestedEvent job = lastRequested();
+            TripActivityEvent started = onlyActivity();
+            assertThat(started.type()).isEqualTo(TripActivityType.DAY_REWRITE_STARTED);
+            assertThat(started.actorUserId()).isEqualTo(traveller);
+            assertThat(started.params()).containsEntry("dayNumber", "1");
+
+            answer(job, """
+                    {"dayNumber": 1, "title": "Slow", "items": [{"timeOfDay": "MORNING", "title": "Cafe"}]}""");
+            TripActivityEvent rewritten = onlyActivity();
+            assertThat(rewritten.type()).isEqualTo(TripActivityType.DAY_REWRITTEN);
+            assertThat(rewritten.actorUserId()).as("written by the AI").isNull();
+            assertThat(rewritten.params()).containsEntry("dayNumber", "1").containsEntry("version", "1");
+
+            call(post(ITINERARIES + "/" + id + "/days/1/regenerate"), Caller.CUSTOMER, traveller);
+            job = lastRequested();
+            published.reset();
+            answer(job, "not json");
+            assertThat(onlyActivity().type()).isEqualTo(TripActivityType.DAY_REWRITE_FAILED);
+
+            call(post(ITINERARIES + "/" + id + "/days/2/regenerate"), Caller.CUSTOMER, traveller);
+            job = lastRequested();
+            published.reset();
+            clock.advance(Duration.ofMinutes(31));
+            contentJobs.run();
+            TripActivityEvent givenUp = onlyActivity();
+            assertThat(givenUp.type()).isEqualTo(TripActivityType.DAY_REWRITE_FAILED);
+            assertThat(givenUp.params()).containsEntry("dayNumber", "2");
+
+            answer(job, """
+                    {"dayNumber": 2, "title": "Late", "items": [{"timeOfDay": "MORNING", "title": "Late"}]}""");
+            assertThat(activities()).as("an answer no longer waited for").isEmpty();
         }
     }
 }

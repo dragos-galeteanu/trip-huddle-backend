@@ -79,6 +79,8 @@ The gap document was checked against the code. Where it is wrong, the plan follo
 
 **Why now:** votes, comments, Huddle AI and the activity feed all publish through this.
 
+> **Built.** Two changes from what follows: one `TripPlanChangedEvent` with `isCreated` replaces the separate created and updated events, and membership changes don't republish plans (see the note under api-destination).
+
 ### amqp
 
 | Contract | Exchange (fanout) | Queues now |
@@ -102,7 +104,7 @@ The gap document was checked against the code. Where it is wrong, the plan follo
   - Reorder, add and remove call `ITINERARY_EDITED` with `params.dayNumber`.
   - Regenerating a day calls `DAY_REWRITE_STARTED`.
   - `AiReplyListener` calls `DAY_REWRITTEN` or `DAY_REWRITE_FAILED` when the `itinerary-day` answer is handled. A late or duplicate answer publishes nothing.
-- **Membership changes:** a group membership change alters `travellerUserIds`, so when a member joins or leaves, publish `TripPlanUpdatedEvent` for that group's plans. That keeps api-chat's copy current.
+- **Membership changes:** not republished. api-chat's copy holds no travellers (presence reads its own group chat members), and every later consumer keeps its own membership copy, so `travellerUserIds` on a plan event only names the travellers at the time of the change. Phase 7's api-expense keeps `expense_group_members` for the same reason.
 
 ### api-chat
 

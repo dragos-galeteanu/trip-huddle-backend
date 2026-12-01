@@ -8,6 +8,12 @@ public class DestinationQueues {
             ItineraryFinishedContract.ITINERARY_FINISHED_CHAT_QUEUE_NAME,
             ItineraryFinishedContract.ITINERARY_FINISHED_CHAT_DLQ_NAME,
             ItineraryFinishedContract.ITINERARY_FINISHED_USER_QUEUE_NAME,
-            ItineraryFinishedContract.ITINERARY_FINISHED_USER_DLQ_NAME
+            ItineraryFinishedContract.ITINERARY_FINISHED_USER_DLQ_NAME,
+            TripPlanChangedContract.TRIP_PLAN_CHANGED_CHAT_QUEUE_NAME,
+            TripPlanChangedContract.TRIP_PLAN_CHANGED_CHAT_DLQ_NAME,
+            TripPlanDeletedContract.TRIP_PLAN_DELETED_CHAT_QUEUE_NAME,
+            TripPlanDeletedContract.TRIP_PLAN_DELETED_CHAT_DLQ_NAME,
+            TripActivityContract.TRIP_ACTIVITY_CHAT_QUEUE_NAME,
+            TripActivityContract.TRIP_ACTIVITY_CHAT_DLQ_NAME
     );
 }

@@ -42,6 +42,7 @@ public class TripPlanService {
     private final PlaceRepository placeRepository;
     private final PlaceMapper placeMapper;
     private final TripProperties properties;
+    private final TripNotifier notifier;
 
     /**
      * Create a plan for the caller, or for a group they belong to.
@@ -59,6 +60,7 @@ public class TripPlanService {
         TripPlan saved = planRepository.saveAndFlush(plan);
         log.info("Trip plan created [id={}, ownerType={}, ownerId={}]", saved.getId(), saved.getOwnerType(),
                 saved.getOwnerId());
+        notifier.planChanged(saved, true);
         return toResponse(saved);
     }
 
@@ -72,7 +74,9 @@ public class TripPlanService {
     public TripPlanResponse update(UUID planId, TripPlanRequest request) {
         TripPlan plan = find(planId);
         apply(plan, request);
-        return toResponse(planRepository.saveAndFlush(plan));
+        TripPlan saved = planRepository.saveAndFlush(plan);
+        notifier.planChanged(saved, false);
+        return toResponse(saved);
     }
 
     /**
@@ -81,7 +85,9 @@ public class TripPlanService {
      * @param planId the ID of the plan
      */
     public void delete(UUID planId) {
-        find(planId).setDeletedAt(Instant.now());
+        TripPlan plan = find(planId);
+        plan.setDeletedAt(Instant.now());
+        notifier.planDeleted(plan);
         log.info("Trip plan deleted [id={}]", planId);
     }
 

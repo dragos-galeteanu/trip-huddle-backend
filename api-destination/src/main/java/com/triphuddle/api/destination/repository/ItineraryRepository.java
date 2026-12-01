@@ -6,7 +6,6 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
@@ -75,15 +74,17 @@ public interface ItineraryRepository extends BaseJpaRepository<Itinerary, UUID> 
     Optional<Itinerary> lockByPendingDayJobId(@Param("jobId") UUID jobId);
 
     /**
-     * Clear the rewrites of days whose answer is overdue, so the travellers can ask again.
+     * Lock itineraries with a day whose rewrite is overdue, skipping those another instance holds.
      *
      * @param requestedBefore rewrites asked for before this are overdue
-     * @return how many were cleared
+     * @param pageable the batch
+     * @return the itineraries
      */
-    @Modifying
-    @Query("update ItineraryDay d set d.pendingJobId = null where d.pendingJobId is not null"
-            + " and d.requestedAt < :requestedBefore")
-    int clearOverdueDays(@Param("requestedBefore") Instant requestedBefore);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @Query("select i from Itinerary i where exists (select d from ItineraryDay d where d.itinerary = i"
+            + " and d.pendingJobId is not null and d.requestedAt < :requestedBefore)")
+    List<Itinerary> lockWithOverdueDays(@Param("requestedBefore") Instant requestedBefore, Pageable pageable);
 
     /**
      * Lock itineraries whose answer is overdue, skipping those another instance holds.

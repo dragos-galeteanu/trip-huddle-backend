@@ -22,7 +22,7 @@ This repository is the backend: a set of small services behind one API gateway, 
 | **Licenses and payments** | A catalogue of licenses with entitlements and promotions. Subscriptions for a user or a group, paid, renewed and refunded through Stripe |
 | **Places** | Countries, regions, cities and points of interest imported from Wikidata, with photos from Wikimedia Commons, categories and tags. Search by name, distance, map area or meaning |
 | **AI content** | For each place and language: an overview, what visitors say (with sources), and practical information. Answers to a traveller's own questions |
-| **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand |
+| **Trips** | Trip plans for a user or a group, and AI itineraries within a monthly quota. Any day can be rewritten or edited by hand, and every change reaches the travellers live, with who is viewing the trip |
 | **Visas** | For each traveller and destination: the entry requirement for their best passport, and an AI explanation with official links |
 | **Personal lists** | Favourites, visited places, and reviews with reporting and moderation |
 | **Notifications** | Emails and phone pushes for verification, invitations, tickets, payments and finished itineraries |
@@ -90,6 +90,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 - As a traveller or group member, I create a trip plan with dates, destinations, must-sees, budget, pace and interests.
 - As a traveller, I have an itinerary written, and I'm told by push, email and in the app when it is ready.
 - As a traveller, I rewrite one day ("more food, less walking"), reorder it, or add and remove items by hand, and my app can tell whether the copy it holds is the latest.
+- As a traveller in a group, I see my fellow travellers' changes to the trip live, and who is viewing it with me.
 
 **Visas**
 - As a traveller, I see for each destination what my best passport needs: visa-free and for how long, an e-visa, an ETA, or a visa, with steps, costs and official links.
@@ -168,6 +169,9 @@ sequenceDiagram
     D->>D: keep only real places, save READY
     D-->>CH: travellers' apps update live
     D-->>N: push and "itinerary ready" email
+    T->>App: move the museum to the morning
+    App->>D: reorder the day
+    D-->>CH: every traveller's app shows the change
 ```
 
 ### Checking visas for a group trip
@@ -252,6 +256,7 @@ These describe what the current code does.
 - FR-22 Users create trip plans of up to 30 days and 10 destinations, for themselves or their group.
 - FR-23 An itinerary uses one unit of the owner's monthly AI itinerary quota, and failures give it back. Days can be rewritten by AI or edited by hand. Travellers are told by socket, push and email.
 - FR-31 Every change to a written itinerary raises its `version` and moves its `updatedAt`, so clients can tell a newer copy from an older one.
+- FR-32 Travellers see changes to their trip live (plans, edits and day rewrites), and in a group's trip, which fellow travellers are viewing it. Presence is never stored.
 - FR-24 Visa rules come from the passport-index dataset, which staff reload. Each traveller is checked on their best passport, with residence permits valid through the trip taken into account.
 - FR-25 Visa guidance is written by AI with official links and a disclaimer. Group admins see every member, and members only themselves.
 
@@ -428,7 +433,7 @@ flowchart LR
     U -- "UserTravelDocumentsUpdated, UserDeleted" --> D
     D -- "AiTextRequested, AiEmbeddingRequested" --> O[openai]
     O -- "AiTextCompleted, AiEmbeddingCompleted" --> D
-    D -- "ItineraryFinished" --> CH
+    D -- "ItineraryFinished, TripPlanChanged, TripPlanDeleted, TripActivity" --> CH
     D -- "ItineraryFinished" --> U
     D -- "SendPushRequest" --> N
     U -- "UserDevice*" --> N
@@ -443,7 +448,7 @@ The full catalogue is in the [amqp docs](amqp/docs/README.md).
 | `api-user` | `jobbie_giggle_user`: users, profiles, travel documents | preferences |
 | `api-platform` | `jobbie_giggle_platform`: countries, currencies, languages | feature flags |
 | `api-group` | `jobbie_giggle_group`: groups, memberships, invitations | none |
-| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users | chat messages |
+| `api-chat` | `jobbie_giggle_chat`: conversations, participants, support tickets, blocks, reports, chat users, a copy of trip plans | chat messages |
 | `api-license` | `jobbie_giggle_license`: licenses, entitlements, promotions, subscriptions, redemptions, group admins | none |
 | `api-payment` | `jobbie_giggle_payment`: Stripe events, products and prices, customers, billing subscriptions, invoices, refunds, user contacts, group admins | none |
 | `api-destination` | `jobbie_giggle_destination` (PostGIS, pgvector, pg_trgm, unaccent): places and their content, trips, visas, lists, reviews, embeddings, and copies of countries, licenses and memberships | none |
