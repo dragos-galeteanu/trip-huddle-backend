@@ -74,6 +74,7 @@ Group roles (ADMIN, MEMBER) are separate from platform roles: any Customer can a
 **Chat and support**
 - As a traveller, I chat privately with another user or with my whole group, and see messages, typing and read receipts live.
 - As a traveller, I find whom to message among the people in my groups, and strangers can't start a chat with me.
+- As a traveller, I put a quick question to my group as a poll in our chat, and we vote and see the results live.
 - As a traveller, I block someone, mute a chat, or report a message.
 - As a traveller, I follow what happened in my groups and trips in one activity feed.
 - As a traveller, I ask Huddle AI in my group's chat ("make Saturday more food, less walking"); it answers everyone and may propose a new day, which any of us can preview, vote on and apply.
@@ -273,6 +274,7 @@ These describe what the current code does.
 - FR-10 Customers open up to 3 ongoing support tickets. Staff claim, assign, reply, keep internal notes, and resolve. Resolved tickets close after 7 days, and customers rate the support.
 - FR-37 Huddle AI answers questions in group chats from the group's trip and recent messages, within the group's license and the AI budget, and may propose a change to a day (replace it, add or remove items, or suggest places). Any traveller previews, votes on, applies or rejects it; a day changed since can't take it, and it expires after 48 hours. A trip's proposals are listed by status, the chat message shows what became of each, and each user sees how many questions they have left today.
 - FR-38 Users have an activity feed of their groups and trips (itineraries, day rewrites, applied proposals, comments, votes, new members, new trips), kept 90 days, live and paged by cursor.
+- FR-41 Group members run polls in their group's chat: 2 to 6 options, one or several choices, an optional closing time within 14 days. Each member votes once, changes or takes back their vote until it closes, and everyone sees the results live.
 
 **Licenses and payments**
 - FR-11 Staff manage licenses (draft, published, archived), each with a price, an interval and entitlements.
@@ -533,7 +535,7 @@ Relational schemas are checked at startup (`ddl-auto: validate`) and created by 
 | Status | Codes |
 |---|---|
 | 409 | `PROPOSAL_STALE`, `PROPOSAL_EXPIRED` (api-destination) |
-| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
+| 422 | `NO_LICENSE`, `QUOTA_USED_UP`, `ITINERARY_IN_PROGRESS`, `DAY_REWRITE_IN_PROGRESS`, `AI_PAUSED`, `AI_DAILY_LIMIT` (api-destination); `ASSISTANT_BUSY`, `NO_SHARED_GROUP`, `POLL_CLOSED` (api-chat); `PLAN_READ_ONLY`, `SETTLEMENT_TOO_LARGE` (api-expense); `INVITATION_EXPIRED`, `LAST_ADMIN` (api-group); `RETRY_LATER` (api-payment) |
 | 429 | `REMINDER_TOO_SOON` (api-destination, api-expense), `ASSISTANT_DAILY_LIMIT` (api-chat) |
 
 No endpoint answers 402. A 403 never says why (no license, not a member, blocked): Spring Security refuses before any service code runs. To know beforehand, the apps ask `GET /api/v1/destinations/me/access`, which says whether the user and each of their groups have access and how many AI itineraries are left.

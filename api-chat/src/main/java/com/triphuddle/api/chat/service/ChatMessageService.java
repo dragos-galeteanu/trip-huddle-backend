@@ -18,6 +18,7 @@ import com.triphuddle.api.chat.entity.ConversationParticipant;
 import com.triphuddle.api.chat.entity.MessageAttachment;
 import com.triphuddle.api.chat.entity.ConversationType;
 import com.triphuddle.api.chat.entity.MessageKind;
+import com.triphuddle.api.chat.entity.Poll;
 import com.triphuddle.api.chat.entity.MessageReaction;
 import com.triphuddle.api.chat.entity.ParticipantRole;
 import com.triphuddle.api.chat.entity.SystemMessageEvent;
@@ -70,6 +71,8 @@ public class ChatMessageService {
     private final RabbitMQMessageProducer messageProducer;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final AssistantService assistantService;
+    private final PollService pollService;
+    private final ActivityService activityService;
 
     /**
      * Get a page of a conversation's history; an ex-member only sees what was sent before they left.
@@ -166,13 +169,19 @@ public class ChatMessageService {
             throw new IllegalStateException("Only the staff of a support chat can write internal notes");
         }
         boolean isAskingAssistant = request.getAssistant() != null && !isInternalNote;
+        boolean isPoll = request.getPoll() != null;
+        if (isPoll && (isInternalNote || request.getAssistant() != null
+                || (request.getAttachments() != null && !request.getAttachments().isEmpty()))) {
+            throw new IllegalStateException("A poll is sent on its own: no note, Huddle AI or attachments");
+        }
 
         var existing = chatMessageRepository.findBySenderIdAndClientMessageId(senderId, request.getClientMessageId());
         if (existing.isPresent()) {
             return replayOf(existing.get(), conversationId);
         }
 
-        String body = normalize(request.getBody());
+        Poll poll = isPoll ? pollService.newPoll(conversation, request.getPoll()) : null;
+        String body = isPoll ? poll.getQuestion() : normalize(request.getBody());
         List<MessageAttachment> attachments = request.getAttachments() == null
                 ? List.of()
                 : request.getAttachments().stream()
@@ -192,8 +201,9 @@ public class ChatMessageService {
         message.setConversationId(conversationId);
         message.setSenderId(senderId);
         message.setClientMessageId(request.getClientMessageId());
-        message.setKind(isInternalNote ? MessageKind.INTERNAL_NOTE : MessageKind.USER);
+        message.setKind(isPoll ? MessageKind.POLL : isInternalNote ? MessageKind.INTERNAL_NOTE : MessageKind.USER);
         message.setBody(body);
+        message.setPoll(poll);
         message.setReplyToMessageId(resolveReplyTo(sender, request.getReplyToMessageId(), isInternalNote));
         message.setAttachments(new ArrayList<>(attachments));
 
@@ -231,6 +241,9 @@ public class ChatMessageService {
         );
         if (isAskingAssistant) {
             assistantService.ask(conversation, saved, request.getAssistant(), audience);
+        }
+        if (isPoll) {
+            activityService.onPollCreated(conversation, saved, userIds(audience));
         }
         // Last, so that whatever a listener changes in reply reaches clients after the message itself.
         applicationEventPublisher.publishEvent(new ChatMessageSentInternally(saved, conversationType, senderRole));
@@ -286,6 +299,9 @@ public class ChatMessageService {
         }
         if (message.getKind() == MessageKind.ASSISTANT) {
             throw new IllegalStateException("Huddle AI's messages cannot be edited");
+        }
+        if (message.getKind() == MessageKind.POLL) {
+            throw new IllegalStateException("A poll cannot be edited; close it and send a new one");
         }
         if (!message.getSenderId().equals(userId)) {
             throw new AccessDeniedException("Only the sender can edit a message");

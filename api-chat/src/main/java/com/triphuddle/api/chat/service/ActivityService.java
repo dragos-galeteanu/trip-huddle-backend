@@ -9,6 +9,8 @@ import com.triphuddle.api.chat.dto.ActivityResponse;
 import com.triphuddle.api.chat.dto.ChatEventType;
 import com.triphuddle.api.chat.entity.Activity;
 import com.triphuddle.api.chat.entity.ActivityType;
+import com.triphuddle.api.chat.entity.Conversation;
+import com.triphuddle.api.chat.entity.ChatMessage;
 import com.triphuddle.api.chat.entity.ChatTripPlan;
 import com.triphuddle.api.chat.repository.ConversationRepository;
 import com.triphuddle.common.dto.CursorPaginated;
@@ -137,6 +139,20 @@ public class ActivityService {
                 .orElse(List.of(event.userId()));
         record(ActivityType.MEMBER_JOINED, members, event.groupId(), null, event.userId(), event.groupMembershipId(),
                 Map.of(), Instant.now(), "membership:" + event.groupMembershipId());
+    }
+
+    /**
+     * Record a poll sent in a group's chat, for the chat's active members.
+     *
+     * @param conversation the group's chat
+     * @param poll the poll's message
+     * @param audience the chat's active members
+     */
+    public void onPollCreated(Conversation conversation, ChatMessage poll, List<UUID> audience) {
+        record(ActivityType.POLL_CREATED, audience, conversation.getGroupId(), null, poll.getSenderId(), null,
+                Map.of("question", poll.getPoll().getQuestion(), "conversationId", conversation.getId().toString(),
+                        "messageId", poll.getId().toHexString()), poll.getCreatedAt() == null ? Instant.now()
+                        : poll.getCreatedAt(), "poll:" + poll.getId().toHexString());
     }
 
     /**

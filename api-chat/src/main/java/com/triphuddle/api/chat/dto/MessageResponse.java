@@ -15,10 +15,11 @@ import java.util.UUID;
  * @param conversationId the ID of the conversation
  * @param senderId the ID of the user who sent it
  * @param clientMessageId the ID the sender's client generated for it
- * @param kind USER, SYSTEM or INTERNAL_NOTE
+ * @param kind USER, SYSTEM, INTERNAL_NOTE, ASSISTANT or POLL
  * @param body the text of the message, or null if it has none or was deleted
  * @param systemEvent what a SYSTEM message records, or null for other kinds
  * @param assistant Huddle AI's request and answer, on ASSISTANT messages only
+ * @param poll the question, options and votes, on POLL messages only (none once deleted)
  * @param replyToMessageId the ID of the message it replies to, or null
  * @param attachments the files attached to it
  * @param reactions the reactions to it, grouped by emoji
@@ -37,6 +38,7 @@ public record MessageResponse(
         String body,
         SystemMessageEvent systemEvent,
         AssistantInfo assistant,
+        PollResponse poll,
         String replyToMessageId,
         List<AttachmentResponse> attachments,
         List<ReactionResponse> reactions,

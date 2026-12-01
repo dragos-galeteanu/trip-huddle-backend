@@ -12,6 +12,7 @@ Everything people say to each other in TripHuddle: private chats between two use
 
 - As a traveller, I open a private chat with someone, or write in my group's chat, and see replies, typing and read receipts live.
 - As a traveller, I pick whom to message from the people in my groups, and strangers can't start a chat with me.
+- As a traveller, I ask my group a quick question ("Day 4: Sintra or Cascais?") as a poll, vote, change my mind, and see the results live.
 - As a traveller, I send photos and files, edit or delete my messages, and react to others'.
 - As a traveller, I mute a chat, block a person, or report a message.
 - As a group admin, I delete anyone's message in my group's chat.
@@ -65,6 +66,7 @@ sequenceDiagram
 - **CHT-15** Plan changes, deletions and itineraries asked for enter the activity feed, a trip's plan changes within the same 10 minutes as one entry naming the latest to change it, and trip entries carry the titles of the plan and of the item, destination or proposal they concern.
 - **CHT-16** Huddle AI's message shows its proposal's status: `PROPOSED`, then the first outcome api-destination publishes (applied, rejected, stale or expired), which nothing changes after. Each user can read how many questions they have left today.
 - **CHT-17** A user's contacts are those who share an active group chat with them, without blocks either way or inactive users, and only contacts may start a new private chat with each other; Admin and Support may start one with anyone, and a chat already started still opens.
+- **CHT-18** Group members send polls of 2 to 6 options in their group's chat. Each member has one vote, which they change or take back until the poll closes, by hand (its author or a group admin) or at its time; after that, votes are refused. The counts are always those of the votes, whoever votes at the same moment.
 
 ---
 
@@ -258,6 +260,8 @@ All need a Firebase token. "Participants" includes those who left, for reading t
 | `PATCH /api/v1/chats/messages/{id}` `{body}` | the sender, while active |
 | `DELETE /api/v1/chats/messages/{id}` | the sender while active, Admins of the group |
 | `PUT`, `DELETE /api/v1/chats/messages/{id}/reactions/{emoji}` | active participants |
+| `POST /api/v1/chats/messages/{id}/poll-votes {optionIds}`, `DELETE /api/v1/chats/messages/{id}/poll-votes` | the chat's active members: vote, replacing an earlier vote, or take it back |
+| `POST /api/v1/chats/messages/{id}/poll/close` | the poll's author, or an admin of the group |
 | `POST /api/v1/chats/messages/{id}/reports` `{reason}` | participants who can see it |
 | `GET /api/v1/chats/reports?status=&cursor=&limit=`, `/reports/{id}`, `/reports/{id}/context` | Admin, Support, Inspector |
 | `PATCH /api/v1/chats/reports/{id}` `{status, resolutionNote, isMessageRemoved}` | Admin, Support, Inspector |
@@ -313,7 +317,7 @@ sequenceDiagram
 | `EXPENSES_UPDATED` | `ExpenseChangedEvent` from api-expense, with no conversation; on each traveller's user topic. Refetch that trip's expenses and balances |
 | `ACTIVITY_CREATED` | `ActivityResponse`: an entry of the user's activity feed, new, or a collapsed vote updated (replace it by `id`) |
 
-Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, proposalStatus, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise.
+Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, proposalSummary, proposalStatus, reason}` when their `kind` is `ASSISTANT` (see Huddle AI), and null otherwise. `POLL` messages carry `poll {question, options: [{id, label, voteCount, voterIds}], isMultipleChoice, voterCount, closesAt, closedAt, isClosed}` (see Polls), and null otherwise.
 
 - **Typing**: `SEND /app/conversations/{id}/typing` with `{"isTyping": true}`. It is relayed to the other active participants and not stored.
 - **Presence**: `SEND /app/presence` with `{"context": "trip-plan:<planId>", "isViewing": true}` on opening a trip and every 20 seconds while it is open, and `"isViewing": false` on leaving.
@@ -333,6 +337,7 @@ Messages carry `assistant {requestId, status, planId, requestedBy, proposalId, p
 | `TRIP_CREATED` | `TripPlanChangedEvent` with `isCreated`, for the plan's travellers then | `title`, `startDate`, `endDate` |
 | `EXPENSE_ADDED`, `SETTLEMENT_RECORDED` | `ExpenseChangedEvent`, for the trip's travellers | `title` (expenses), `amountMinor`, `currency` |
 | `MEMBER_JOINED` | `GroupMembershipCreatedEvent`, for the group chat's active members, the newcomer included | none |
+| `POLL_CREATED` | a poll sent in a group's chat, for the chat's active members | `question`, `conversationId`, `messageId` |
 
 - **No text is stored:** clients write it in their own language from `type` and `params`, and name people from `actorUserId` through api-user's batch read.
 - **Once per event:** each entry keeps the ID of its event under a unique index, so a redelivered event adds nothing.
@@ -353,6 +358,16 @@ A participant asks Huddle AI by sending a message with `assistant: {planId, lang
 - **The allowance:** `GET /api/v1/chats/assistant/allowance` gives the caller `{limit, used, resetsAt}`: the questions allowed a UTC day, those asked today, and the next midnight UTC.
 - **The timeout:** `AssistantTimeoutJob` (every `timeout-interval-ms`, 60 seconds) marks `FAILED`, reason `TIMEOUT`, the placeholders older than 5 minutes (`pending-timeout-minutes`), so the group can ask again.
 - **Its messages:** nobody edits them; group admins delete them, and they can be reacted to and reported like others.
+
+## Polls
+
+A member sends a poll in a group's chat with `poll: {question, options, isMultipleChoice, closesAt}` instead of a body. It becomes a `POLL` message whose body is the question, so lists, pushes and previews show it like any message.
+
+- **Shape:** a question of up to 300 characters; 2 to 6 options of up to 100 characters each, different ignoring case, numbered `"1"` to `"6"` in the order given; one choice, or several with `isMultipleChoice`; an optional `closesAt`, in the future and at most 14 days ahead. A poll comes alone: no attachments, internal note or Huddle AI. Group chats only (`422` `POLL_GROUP_CHATS_ONLY`).
+- **Votes:** each member has one vote, kept on the message as their chosen option IDs, so changing it is a single conditional write that also checks the poll is still open. Counts and voter lists are worked out from those votes, so they always match, and two members voting at once never overwrite each other. Voting again replaces the vote; taking it back removes it. Unknown options, or several in a one-choice poll, are refused (`422`).
+- **Closing:** its author or a group admin closes it by hand; `PollCloseJob` (every `close-interval-ms`, a minute) closes those past `closesAt`, with `closedAt` set to that time. Votes after either are refused with `422` `POLL_CLOSED`, whether or not the job has run. Votes are kept when a poll closes.
+- **Live:** each vote, withdrawal and closing sends the whole message again as `MESSAGE_UPDATED` to the chat. Votes send no push.
+- **Otherwise a message:** it can be reacted to, reported and deleted like others, but not edited. A new poll enters the activity feed as `POLL_CREATED`.
 
 ## Attachments
 
@@ -395,6 +410,8 @@ Every error has the body and general codes described in [common](../../common/do
 | `ASSISTANT_DAILY_LIMIT` | 429 | asking Huddle AI more than `app.chat.assistant.max-requests-per-user-per-day` times today |
 | `CONVERSATION_READ_ONLY` | 422 | sending to a conversation that no longer takes messages |
 | `USER_UNAVAILABLE` | 422 | messaging a user who was disabled or deleted |
+| `POLL_GROUP_CHATS_ONLY` | 422 | sending a poll outside a group chat |
+| `POLL_CLOSED` | 422 | voting in, or taking back a vote from, a poll that was closed or passed its closing time |
 | `NO_SHARED_GROUP` | 422 | starting a new private chat with someone who shares no active group chat with the caller |
 
 A block between the two is refused with 403 `ACCESS_DENIED`.
@@ -442,6 +459,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 | `app.chat.assistant.context-messages` | `30` | the chat's latest messages Huddle AI is given |
 | `app.chat.assistant.pending-timeout-minutes` | `5` | how long an answer is waited for |
 | `app.chat.assistant.timeout-interval-ms` | `60000` | pause between checks for late answers |
+| `app.chat.polls.close-interval-ms` | `60000` | pause between closing polls past their time |
 | `app.cors.allowed-origins` | `http://localhost:3000` | browser origins allowed to open the WebSocket |
 | `RABBITMQ_HOST`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, `RABBITMQ_VIRTUAL_HOST` | | broker connection, for AMQP and STOMP |
 
@@ -450,6 +468,7 @@ Group events arrive on separate queues, so a membership can arrive before its gr
 `mvn test` runs the unit tests, with no Docker: the authorization policies and `ChatAccess` (who is a participant, who sees which message), attachments against a mocked Storage, the event publisher's after-commit delivery, the STOMP subscription rule for the support queue, the auto-close job's batching, message previews and the architecture rules. `mvn verify` adds the integration tests, against Postgres and MongoDB in Testcontainers, with Flyway building the schema and Hibernate validating it. RabbitMQ and the STOMP broker are replaced by recorders, so each test checks what was published and which user's topic got which event; users and groups are seeded the way api-user and api-group announce them.
 
 - `PrivateChatIT`: one chat per pair, sending with replays, the size limits, replies, blocks, inactive users, edits, deletes, reactions, read receipts, mutes, pushes and cursor pages (CHT-1, CHT-2, CHT-3, and the pagination of CHT-8). The STOMP relay itself is left to the smoke tests.
+- `PollsIT`: sending a poll and its feed entry, the limits on its shape, one vote per member changed and taken back, votes cast at once all counted, and closing by hand and at its time (CHT-18).
 - `ContactsIT`: contacts from shared group chats and who is left out, paging, a new private chat needing a shared group, an old one still opening, and staff (CHT-17). The other tests' private chats come from `ChatApiSupport.privateChat`, which first gives the pair a group chat in common, written straight to the tables.
 - `GroupChatIT`: chats following api-group's events in any order, read-only groups, group admins, leaving and rejoining, typing and finished itineraries (CHT-1, CHT-3, CHT-4).
 - `SupportTicketIT`: the three-ticket limit, replays, links, outbound tickets, claiming, joining, leaving, releasing, the status rules, auto-close after seven days, ratings, internal notes and the queue's filters and order (CHT-6, CHT-7).

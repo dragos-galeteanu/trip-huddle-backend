@@ -35,6 +35,10 @@ public class SendMessageRequest {
     @Valid
     private AssistantMessageRequest assistant;
 
+    // Sends a poll instead of text; group chats only. Its question becomes the body.
+    @Valid
+    private PollRequest poll;
+
     @Valid
     @Size(max = 10, message = "A message cannot have more than 10 attachments")
     private List<AttachmentRequest> attachments = new ArrayList<>();

@@ -3,9 +3,11 @@ package com.triphuddle.api.chat.controller;
 import com.triphuddle.api.chat.dto.EditMessageRequest;
 import com.triphuddle.api.chat.dto.MessageHistoryFilter;
 import com.triphuddle.api.chat.dto.MessageResponse;
+import com.triphuddle.api.chat.dto.PollVoteRequest;
 import com.triphuddle.api.chat.dto.SendMessageRequest;
 import com.triphuddle.api.chat.security.ChatAccess;
 import com.triphuddle.api.chat.service.ChatMessageService;
+import com.triphuddle.api.chat.service.PollService;
 import com.triphuddle.common.dto.CursorPaginated;
 import com.triphuddle.common.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,6 +33,7 @@ public class ChatMessageController {
 
     private final ChatMessageService chatMessageService;
     private final ChatAccess chatAccess;
+    private final PollService pollService;
 
     /**
      * Get a page of a conversation's history.
@@ -144,5 +147,51 @@ public class ChatMessageController {
             @PathVariable String id, @PathVariable String emoji, Authentication authentication) {
         return ResponseEntity.ok(
                 chatMessageService.removeReaction(id, SecurityUtils.extractUserId(authentication), emoji));
+    }
+
+    /**
+     * Vote in a poll, replacing the caller's earlier vote.
+     *
+     * @param id the ID of the poll's message
+     * @param request the options chosen
+     * @param authentication the caller
+     * @return the poll's message with the votes
+     */
+    @PostMapping("/messages/{id}/poll-votes")
+    @Operation(summary = "Vote in a poll; 422 POLL_CLOSED once it is closed")
+    @PreAuthorize("@ChatMessagePolicy.canReact(authentication, #id)")
+    public ResponseEntity<MessageResponse> votePoll(@PathVariable String id,
+                                                    @Valid @RequestBody PollVoteRequest request,
+                                                    Authentication authentication) {
+        return ResponseEntity.ok(pollService.vote(id, SecurityUtils.extractUserId(authentication),
+                request.getOptionIds()));
+    }
+
+    /**
+     * Take back the caller's vote in a poll.
+     *
+     * @param id the ID of the poll's message
+     * @param authentication the caller
+     * @return the poll's message with the votes
+     */
+    @DeleteMapping("/messages/{id}/poll-votes")
+    @Operation(summary = "Take back my vote in a poll")
+    @PreAuthorize("@ChatMessagePolicy.canReact(authentication, #id)")
+    public ResponseEntity<MessageResponse> withdrawPollVote(@PathVariable String id, Authentication authentication) {
+        return ResponseEntity.ok(pollService.withdraw(id, SecurityUtils.extractUserId(authentication)));
+    }
+
+    /**
+     * Close a poll: its author, or an admin of the group.
+     *
+     * @param id the ID of the poll's message
+     * @param authentication the caller
+     * @return the poll's message, closed
+     */
+    @PostMapping("/messages/{id}/poll/close")
+    @Operation(summary = "Close a poll")
+    @PreAuthorize("@ChatMessagePolicy.canDelete(authentication, #id)")
+    public ResponseEntity<MessageResponse> closePoll(@PathVariable String id, Authentication authentication) {
+        return ResponseEntity.ok(pollService.close(id, SecurityUtils.extractUserId(authentication)));
     }
 }

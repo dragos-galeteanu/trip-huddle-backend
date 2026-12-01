@@ -36,11 +36,12 @@ class ChatMessageSendRaceTest {
 
     private final ChatMessageService service = new ChatMessageService(messages, mock(MongoTemplate.class),
             conversations, mock(AttachmentService.class), mock(PushNotificationService.class), chatEvents, mapper,
-            mock(RabbitMQMessageProducer.class), mock(ApplicationEventPublisher.class), mock(AssistantService.class));
+            mock(RabbitMQMessageProducer.class), mock(ApplicationEventPublisher.class), mock(AssistantService.class),
+            mock(PollService.class), mock(ActivityService.class));
 
     private final UUID chat = UUID.randomUUID();
     private final UUID sender = UUID.randomUUID();
-    private final SendMessageRequest request = new SendMessageRequest("c-1", "Hello", null, false, null,
+    private final SendMessageRequest request = new SendMessageRequest("c-1", "Hello", null, false, null, null,
             new java.util.ArrayList<>());
 
     ChatMessageSendRaceTest() {

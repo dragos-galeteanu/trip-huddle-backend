@@ -65,6 +65,9 @@ app:
       context-messages: 30
       pending-timeout-minutes: 5
       timeout-interval-ms: 60000
+    # Polls past their closing time are closed this often; votes after it are refused regardless.
+    polls:
+      close-interval-ms: 60000
 
 server:
   port: 8084

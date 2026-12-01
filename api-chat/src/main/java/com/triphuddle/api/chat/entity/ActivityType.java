@@ -29,6 +29,8 @@ public enum ActivityType {
     PLAN_DELETED,
     // An itinerary is being written; params: planTitle.
     ITINERARY_STARTED,
+    // A poll was sent in a group's chat; params: question, conversationId, messageId.
+    POLL_CREATED,
     // An expense was recorded; params: title, amountMinor, currency.
     EXPENSE_ADDED,
     // A settlement was recorded; params: amountMinor, currency.

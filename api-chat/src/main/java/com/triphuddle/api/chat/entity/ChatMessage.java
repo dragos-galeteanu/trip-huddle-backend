@@ -48,6 +48,9 @@ public class ChatMessage extends BaseMongoDocument {
     // Set on ASSISTANT messages only, which have no sender.
     private AssistantInfo assistant;
 
+    // Set on POLL messages only, whose body is the question.
+    private Poll poll;
+
     private ObjectId replyToMessageId;
 
     private List<MessageAttachment> attachments = new ArrayList<>();

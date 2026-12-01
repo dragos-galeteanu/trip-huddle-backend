@@ -23,6 +23,12 @@ public final class ChatErrorCodes {
     // A private chat was opened with someone who shares no group with the caller.
     public static final String NO_SHARED_GROUP = "NO_SHARED_GROUP";
 
+    // A poll was sent outside a group chat.
+    public static final String POLL_GROUP_CHATS_ONLY = "POLL_GROUP_CHATS_ONLY";
+
+    // A vote on a poll that was closed or passed its closing time.
+    public static final String POLL_CLOSED = "POLL_CLOSED";
+
     private ChatErrorCodes() {
     }
 }

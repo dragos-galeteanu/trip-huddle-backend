@@ -580,6 +580,13 @@ Claude Design's second list has ten gaps. Each was checked against the code; the
 
 ## Phase 13: chat polls (chat), if decision A is "build"
 
+> **Built** (decision A: build). Changes from what follows:
+> - Votes are kept per voter (`poll.votes.<userId>` → option IDs), not as counts and voter lists per option. Changing a vote is then one conditional write, and the counts, worked out on read, always match the votes.
+> - `MESSAGE_UPDATED` is sent for every vote, not collapsed to one a second: groups are small, and the whole message is sent each time.
+> - A poll's body is its question, so lists, pushes and previews need nothing new. It comes alone (no attachments, note or Huddle AI) and can't be edited.
+> - Closing by hand is idempotent; the job sets `closedAt` to the poll's own `closesAt`.
+> - Option texts must differ, ignoring case.
+
 - **Message kind `POLL`:** `{question, options: [{id, label}] (2 to 6), isMultipleChoice, closesAt (optional, at most 14 days)}`, in group chats only, embedded in the Mongo message.
 - **Endpoints:** `POST /api/v1/chats/messages/{id}/poll-votes {optionIds}` (replaces the caller's vote), `DELETE` the same to withdraw, `POST /api/v1/chats/messages/{id}/poll/close` (its author or a group admin).
 - **Counts:** kept on the message (`votes` per option, `voterIds` per option), updated with one atomic Mongo update per vote; each change sends `MESSAGE_UPDATED`, collapsed to at most one per second per poll.

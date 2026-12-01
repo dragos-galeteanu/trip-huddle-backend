@@ -350,6 +350,11 @@ final class IntegrationCoverage {
     void cht17() {
     }
 
+    @Requirement({"FR-41", "CHT-18"})
+    @CoveredBy({"api-chat:PollsIT"})
+    void cht18() {
+    }
+
     @Requirement("DST-1")
     @CoveredBy({"api-destination:PlacesIT"})
     void dst1() {
